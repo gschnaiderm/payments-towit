@@ -13,7 +13,7 @@ import { ActionErrorCode } from "@/types/error";
 interface DisbursementRequestBody {
     clerkId: string;
     tripId: string;
-    feePercentage: number; // Se explicita que es un porcentaje (ej. 15 para 15%)
+    feePercentage: number; // a percentage: 15 means 15%
 }
 
 interface TransactionResult {
@@ -81,7 +81,7 @@ async function executeDisbursementTransaction(
             const platformFee = Number(paymentRecord.amount) * (feePercentage / 100);
             const netAmount = Number(paymentRecord.amount) - platformFee;
 
-            // If trip is already disbursed, throws error 23055  
+            // If the trip was disbursed concurrently, the partial unique index rejects this insert (23505)
             await tx.insert(disbursements).values({
                 trip_id: tripId,
                 id_user: driver.userId,
@@ -100,8 +100,8 @@ async function executeDisbursementTransaction(
             return { status: 201, body: { message: "Disbursement successful" } };
         });
 
-    } catch (error: any) {
-        if (error.code === '23505' || (error.message && error.message.includes('unique constraint'))) {
+    } catch (error) {
+        if (isUniqueViolation(error)) {
             console.warn(`[Concurrency] Double disbursement attempt blocked for trip: ${tripId}`);
             return { status: 409, body: { error: "Conflict: The trip has already been disbursed.", code: "ACTIVE_DISBURSEMENT_EXISTS" } };
         }
@@ -109,6 +109,13 @@ async function executeDisbursementTransaction(
         console.error(`Critical DB error during disbursement for trip ${tripId}:`, error);
         return { status: 500, body: { error: "Internal server error during transaction", code: "DATABASE_ERROR" } };
     }
+}
+
+// Postgres unique_violation (SQLSTATE 23505)
+function isUniqueViolation(error: unknown): boolean {
+    if (typeof error !== "object" || error === null) return false;
+    const { code, message } = error as { code?: unknown; message?: unknown };
+    return code === "23505" || (typeof message === "string" && message.includes("unique constraint"));
 }
 
 export async function POST(req: NextRequest) {
@@ -131,7 +138,7 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json(result.body, { status: result.status });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error("Critical server error in POST /api/disbursements:", error);
         return NextResponse.json({ error: "Internal server error", code: "SERVER_ERROR" }, { status: 500 });
     }
@@ -139,15 +146,14 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
     try {
-        // 1. Autenticación Server-to-Server (S2S) vía API Key
+        // 1. Service-to-service authentication (API key)
         const authError = authenticateRequest(req);
         if (authError)
             return authError;
 
-        // 2. Extracción y parseo de parámetros HTTP
+        // 2. Read the query parameters
         const { searchParams } = new URL(req.url);
 
-        // Armamos el objeto con la interfaz exacta del servicio
         const params: GetDisbursementsParams = {
             page: Number(searchParams.get("page")) || 1,
             itemsPerPage: Number(searchParams.get("limit")) || 25,
@@ -157,16 +163,15 @@ export async function GET(req: NextRequest) {
             includeDeleted: true,
         };
 
-        // 3. Llamada a la capa de servicio
+        // 3. Query through the service layer
         const result = await getFilteredDisbursements(params);
 
-        // 4. Devolución de la respuesta
         return NextResponse.json(result, { status: 200 });
 
     } catch (error) {
-        console.error("[GET /api/disbursements] Error interno:", error);
+        console.error("[GET /api/disbursements] Internal error:", error);
         return NextResponse.json(
-            { error: "Ocurrió un error interno en el servidor al procesar las liquidaciones.", code: "SERVER_ERROR" },
+            { error: "Internal server error while listing disbursements.", code: "SERVER_ERROR" },
             { status: 500 }
         );
     }

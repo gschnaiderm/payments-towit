@@ -3,16 +3,15 @@
 import React from "react";
 import DataView, { ColumnDef, ActionDef } from "@/components/admin/DataView";
 import { adminCancelPaymentAction } from "../actions";
+import type { PaymentRow } from "@/db/schema";
 
-// Tipamos los datos que esperamos recibir del servidor
-// Puedes importar el tipo de Drizzle si lo prefieres, o usar any para agilizar
 interface PaymentsClientProps {
-  data: any[]; 
+  data: PaymentRow[];
 }
 
 export default function PaymentsClient({ data }: PaymentsClientProps) {
-  // 1. Definimos las Columnas (Funciones en el cliente ✅)
-  const columns: ColumnDef<any>[] = [
+  // Columns are defined here, in the client component, because they contain render functions
+  const columns: ColumnDef<PaymentRow>[] = [
     { 
       header: "ID Transacción", 
       cell: (row) => <span className="font-mono text-xs text-gray-500">{row.transaction_id.split('-')[0]}...</span> 

@@ -3,13 +3,14 @@
 import React from "react";
 import DataView, { ColumnDef, ActionDef } from "@/components/admin/DataView";
 import { adminCancelRefundAction } from "../actions";
+import type { RefundRow } from "@/db/schema";
 
 interface RefundsClientProps {
-  data: any[]; 
+  data: RefundRow[];
 }
 
 export default function RefundsClient({ data }: RefundsClientProps) {
-  const columns: ColumnDef<any>[] = [
+  const columns: ColumnDef<RefundRow>[] = [
     { header: "ID Ref.", cell: (row) => <span className="font-mono text-xs text-gray-500">{row.transaction_id.split('-')[0]}...</span> },
     { header: "Viaje", accessorKey: "trip_id" },
     { header: "Tipo", cell: (row) => <span className="font-medium text-purple-700">{row.refund_type}</span>, hiddenOnMobile: true },

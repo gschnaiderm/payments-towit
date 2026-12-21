@@ -17,3 +17,6 @@ if (!connectionString) {
 const pool = new Pool({ connectionString });
 
 export const db = drizzle(pool, { schema });
+
+// The executor that db.transaction() passes to its callback
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
