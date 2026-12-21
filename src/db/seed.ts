@@ -1,138 +1,148 @@
-// src/db/seed.ts
-import { db } from "./index"; 
-import { payments, refunds, disbursements} from "./schema";
-import { TransactionStatus } from "@/types/transaction"; // <-- 1. IMPORTAMOS EL TIPO ESTRICTO
+// Seeds a development database with a small, consistent set of transactions.
+//
+//   pnpm db:seed            # refuses to run if the database already has other payments
+//   pnpm db:seed --force    # seeds anyway
+//
+// Run it against a development database only, after `pnpm db:migrate`. It creates (or reuses)
+// two users, a customer and a driver, identified by the Clerk ids in SEED_CUSTOMER_CLERK_ID and
+// SEED_DRIVER_CLERK_ID. Use the ids of your Clerk test users to see the data in the UI.
+//
+// The data follows the same rules as the API: one payment per trip, refunds and disbursements
+// only for COMPLETED payments and never both on the same trip, and balances updated in SQL in
+// the same transaction as the record that causes the change.
+import { config } from "dotenv";
+import { count, eq, like, notLike, sql } from "drizzle-orm";
+import { users, payments, refunds, disbursements } from "./schema";
 
-async function seedPayments() {
-  console.log("🌱 Iniciando la inyección de transacciones de prueba...");
+config({ path: ".env.local" });
 
-  const mockPayments = [];
-  
-  // 2. TIPAMOS ESTRICTAMENTE EL ARREGLO
-  const statuses: TransactionStatus[] = [
-    "COMPLETED", "COMPLETED", "COMPLETED", 
-    "PENDING", "PENDING", 
-    "FAILED", 
-    "CANCELLED"
-  ];
+const SEED_TRIP_PREFIX = "SEED-";
+const PLATFORM_FEE_PERCENTAGE = 15;
 
-  for (let i = 1; i <= 20; i++) {
-    const randomDaysAgo = Math.floor(Math.random() * 30);
-    const randomHoursAgo = Math.floor(Math.random() * 24);
-    const date = new Date();
-    date.setDate(date.getDate() - randomDaysAgo);
-    date.setHours(date.getHours() - randomHoursAgo);
-
-    const status = statuses[Math.floor(Math.random() * statuses.length)];
-    const isCompleted = status === "COMPLETED";
-
-    mockPayments.push({
-      trip_id: `TRP-${8000 + i}`,
-      id_user: 1, 
-      amount: (Math.random() * 45000 + 5000).toFixed(2), 
-      external_id: isCompleted ? `mp_${Math.floor(Math.random() * 9999999999)}` : null,
-      status: status, // ¡Ahora TypeScript sabe que esto es 100% seguro!
-      created_at: date,
-      updated_at: date,
-    });
-  }
-
-  try {
-    await db.insert(payments).values(mockPayments);
-    console.log("✅ ¡20 transacciones insertadas exitosamente para el usuario 1!");
-  } catch (error) {
-    console.error("❌ Error crítico al insertar los datos:", error);
-  } finally {
-    process.exit(0);
-  }
+interface SeedTrip {
+    status: "PENDING" | "COMPLETED" | "FAILED" | "CANCELLED";
+    amountCents: number;
+    outcome?: "refund" | "disbursement"; // only for COMPLETED payments
+    daysAgo: number;
 }
 
-async function seedRefunds() {
-  console.log("🌱 Iniciando la inyección de reembolsos de prueba...");
+const TRIPS: SeedTrip[] = [
+    { status: "COMPLETED", amountCents: 1_500_050, outcome: "disbursement", daysAgo: 20 },
+    { status: "COMPLETED", amountCents: 2_300_000, outcome: "disbursement", daysAgo: 18 },
+    { status: "COMPLETED", amountCents: 980_000, outcome: "refund", daysAgo: 15 },
+    { status: "COMPLETED", amountCents: 1_250_000, daysAgo: 12 }, // paid; not disbursed or refunded yet
+    { status: "FAILED", amountCents: 1_100_000, daysAgo: 10 },
+    { status: "CANCELLED", amountCents: 870_000, daysAgo: 8 }, // cancelled by an admin (soft-deleted)
+    { status: "PENDING", amountCents: 1_420_000, daysAgo: 2 },
+    { status: "PENDING", amountCents: 3_150_000, daysAgo: 0 },
+];
 
-  const mockRefunds = [];
-  
-  // 2. TIPAMOS ESTRICTAMENTE EL ARREGLO
-  const statuses: TransactionStatus[] = ["COMPLETED", "COMPLETED", "COMPLETED", "PENDING", "FAILED", "CANCELLED"];
-  const refundTypes = ["TOTAL", "TOTAL", "PARTIAL"] as const; 
-
-  for (let i = 1; i <= 21; i++) {
-    const randomDaysAgo = Math.floor(Math.random() * 30);
-    const randomHoursAgo = Math.floor(Math.random() * 24);
-    const date = new Date();
-    date.setDate(date.getDate() - randomDaysAgo);
-    date.setHours(date.getHours() - randomHoursAgo);
-
-    const status = statuses[Math.floor(Math.random() * statuses.length)];
-    const refundType = refundTypes[Math.floor(Math.random() * refundTypes.length)];
-    const isCompleted = status === "COMPLETED";
-
-    mockRefunds.push({
-      trip_id: `TRP-${9000 + i}`, 
-      id_user: 1, 
-      amount: (Math.random() * 15000 + 1500).toFixed(2), 
-      refund_type: refundType, 
-      external_id: isCompleted ? `ref_mp_${Math.floor(Math.random() * 99999999)}` : null,
-      status: status,
-      created_at: date,
-    });
-  }
-
-  try {
-    await db.insert(refunds).values(mockRefunds);
-    console.log("✅ ¡21 reembolsos insertados exitosamente para el usuario 1!");
-  } catch (error) {
-    console.error("❌ Error al insertar los reembolsos:", error);
-  } finally {
-    process.exit(0);
-  }
+// Integer cents to the "12345.67" string that numeric(12,2) columns take
+function toMoney(cents: number): string {
+    return `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 }
 
-async function seedDisbursements() {
-  console.log("🌱 Iniciando la inyección de desembolsos (liquidaciones) de prueba...");
-
-  const mockDisbursements = [];
-  
-  // 2. TIPAMOS ESTRICTAMENTE EL ARREGLO
-  const statuses: TransactionStatus[] = ["COMPLETED", "COMPLETED", "PENDING", "FAILED"];
-
-  for (let i = 1; i <= 10; i++) {
-    const randomDaysAgo = Math.floor(Math.random() * 30);
-    const randomHoursAgo = Math.floor(Math.random() * 24);
-    const date = new Date();
-    date.setDate(date.getDate() - randomDaysAgo);
-    date.setHours(date.getHours() - randomHoursAgo);
-
-    const status = statuses[Math.floor(Math.random() * statuses.length)];
-    const isCompleted = status === "COMPLETED";
-
-    const baseAmount = Math.random() * 40000 + 5000;
-    const platformFee = baseAmount * 0.15;
-    const finalAmount = baseAmount - platformFee;
-
-    mockDisbursements.push({
-      trip_id: `TRP-${8000 + i}`, 
-      id_user: 1, 
-      amount: finalAmount.toFixed(2),
-      platform_fee: platformFee.toFixed(2),
-      payment_alias: "conductor.towit.mp",
-      external_id: isCompleted ? `disb_mp_${Math.floor(Math.random() * 99999999)}` : null,
-      status: status,
-      created_at: date,
-    });
-  }
-
-  try {
-    await db.insert(disbursements).values(mockDisbursements);
-    console.log(`✅ ¡${mockDisbursements.length} liquidaciones insertadas exitosamente para el usuario 1!`);
-  } catch (error) {
-    console.error("❌ Error al insertar los desembolsos:", error);
-  } finally {
-    process.exit(0);
-  }
+function daysAgo(days: number): Date {
+    return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 }
 
-// Ejecutamos las funciones
-// seedPayments();
-// seedRefunds();
-seedDisbursements();
+async function main() {
+    const force = process.argv.includes("--force");
+
+    // Imported here, after loading .env.local: src/db/index.ts reads DATABASE_URL when it loads
+    const { db } = await import("./index");
+    const { getPaymentsUser } = await import("./queries/users");
+
+    const [{ value: otherPayments }] = await db.select({ value: count() })
+        .from(payments)
+        .where(notLike(payments.trip_id, `${SEED_TRIP_PREFIX}%`));
+
+    if (otherPayments > 0 && !force) {
+        console.error(`This database already has ${otherPayments} payments that the seed didn't create.`);
+        console.error("Refusing to add test data to it. Use a development database, or pass --force.");
+        return 1;
+    }
+
+    const [{ value: seededPayments }] = await db.select({ value: count() })
+        .from(payments)
+        .where(like(payments.trip_id, `${SEED_TRIP_PREFIX}%`));
+
+    if (seededPayments > 0) {
+        console.log("The database is already seeded. Nothing to do.");
+        return 0;
+    }
+
+    const customer = await getPaymentsUser(process.env.SEED_CUSTOMER_CLERK_ID || "user_seed_customer");
+    const driver = await getPaymentsUser(process.env.SEED_DRIVER_CLERK_ID || "user_seed_driver");
+    if (!customer || !driver) throw new Error("Could not create the seed users");
+
+    await db.transaction(async (tx) => {
+        let customerCreditCents = 0;
+        let driverCreditCents = 0;
+
+        for (const [index, trip] of TRIPS.entries()) {
+            const number = String(index + 1).padStart(4, "0");
+            const tripId = `${SEED_TRIP_PREFIX}${number}`;
+            const createdAt = daysAgo(trip.daysAgo);
+            const reachedMercadoPago = trip.status === "COMPLETED" || trip.status === "FAILED";
+
+            await tx.insert(payments).values({
+                trip_id: tripId,
+                id_user: customer.userId,
+                amount: toMoney(trip.amountCents),
+                external_id: reachedMercadoPago ? `SEED-MP-${number}` : null,
+                status: trip.status,
+                created_at: createdAt,
+                updated_at: createdAt,
+                deleted_at: trip.status === "CANCELLED" ? createdAt : null,
+            });
+
+            if (trip.outcome === "refund") {
+                await tx.insert(refunds).values({
+                    trip_id: tripId,
+                    id_user: customer.userId,
+                    amount: toMoney(trip.amountCents),
+                    refund_type: "TOTAL",
+                    status: "COMPLETED",
+                    created_at: createdAt,
+                });
+                customerCreditCents += trip.amountCents;
+            }
+
+            if (trip.outcome === "disbursement") {
+                // fee + net always adds up to the payment amount
+                const feeCents = Math.round((trip.amountCents * PLATFORM_FEE_PERCENTAGE) / 100);
+                const netCents = trip.amountCents - feeCents;
+
+                await tx.insert(disbursements).values({
+                    trip_id: tripId,
+                    id_user: driver.userId,
+                    amount: toMoney(netCents),
+                    platform_fee: toMoney(feeCents),
+                    status: "COMPLETED",
+                    created_at: createdAt,
+                });
+                driverCreditCents += netCents;
+            }
+        }
+
+        await tx.update(users)
+            .set({ balance: sql`${users.balance} + ${toMoney(customerCreditCents)}` })
+            .where(eq(users.id_user, customer.userId));
+
+        await tx.update(users)
+            .set({ balance: sql`${users.balance} + ${toMoney(driverCreditCents)}` })
+            .where(eq(users.id_user, driver.userId));
+    });
+
+    console.log(`Seeded ${TRIPS.length} trips for customer #${customer.userId} and driver #${driver.userId}.`);
+    return 0;
+}
+
+// Exit explicitly: the database pool would otherwise keep the process alive
+main()
+    .then((code) => process.exit(code))
+    .catch((error) => {
+        console.error("Seed failed:", error);
+        process.exit(1);
+    });
