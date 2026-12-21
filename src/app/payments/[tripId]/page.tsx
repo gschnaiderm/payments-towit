@@ -7,6 +7,7 @@ import { eq, and, isNull } from "drizzle-orm";
 import { MercadoPagoConfig, Preference } from "mercadopago";
 import { client } from "@/app/lib/mercadoPago";
 import { ReadCookieUserInformation } from "@/app/lib/auth";
+import { getAppUrl } from "@/app/lib/app-url";
 import MercadoPagoButton from "@/components/MercadoPagoButton";
 import { TransactionStatus } from "@/types/transaction";
 import TransactionDetailsCard from "@/components/TransactionDetailsCard";
@@ -21,7 +22,7 @@ export default async function TripPaymentPage({ params }: PageProps) {
     const { tripId } = await params;
 
     const internalUser = await ReadCookieUserInformation(`/payments/${tripId}`);
-    if (!internalUser) throw new Error("Error obteniendo el usuario interno");
+    if (!internalUser) throw new Error("Could not get the internal user");
 
 
     const payment = await db.query.payments.findFirst({
@@ -43,9 +44,7 @@ export default async function TripPaymentPage({ params }: PageProps) {
         try {
             const preference = new Preference(client);
             
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL as string;
-
-            console.log("URL DE NOTIFICACION:", baseUrl);
+            const baseUrl = getAppUrl();
 
             const result = await preference.create({
                 body: {
@@ -56,12 +55,12 @@ export default async function TripPaymentPage({ params }: PageProps) {
                             title: `Viaje TowIt #${payment.trip_id}`,
                             quantity: 1,
                             unit_price: Number(payment.amount),
-                            currency_id: "ARS", // Ajustar según tu país
+                            currency_id: "ARS",
                         }
                     ],
                     external_reference: payment.transaction_id,
                     back_urls: {
-                        // A dónde vuelve el usuario tras pagar (vuelve a esta misma página)
+                        // Where the user lands after paying: back to this same page
                         success: `${baseUrl}/payments/${payment.trip_id}`,
                         failure: `${baseUrl}/payments/${payment.trip_id}`,
                         pending: `${baseUrl}/payments/${payment.trip_id}`,
@@ -78,7 +77,7 @@ export default async function TripPaymentPage({ params }: PageProps) {
             preferenceId = result.id;
 
         } catch (error) {
-            console.error("Error creando preferencia en Mercado Pago:", error);
+            console.error("Error creating the Mercado Pago preference:", error);
             return <div>Error al conectar con la pasarela de pagos.</div>;
         }
         
@@ -93,7 +92,7 @@ export default async function TripPaymentPage({ params }: PageProps) {
                         <span className="text-2xl font-black text-slate-900">${payment.amount}</span>
                     </div>
 
-                    {/* El botón embebido de Mercado Pago */}
+                    {/* Embedded Mercado Pago button */}
                     <div className="w-full min-h-[48px]">
                         <MercadoPagoButton 
                             preferenceId={preferenceId} 
@@ -126,8 +125,8 @@ export default async function TripPaymentPage({ params }: PageProps) {
 
                 <div className="w-full max-w-2xl mt-2 mb-8 flex flex-col gap-4">
                     
-                    {/* Banner dinámico para seguimiento del viaje */}
-                    {payment.status === "COMPLETED" && (
+                    {/* Link to follow the trip in the customer app (hidden when CUSTOMER_SYSTEM_URL is not set) */}
+                    {payment.status === "COMPLETED" && process.env.CUSTOMER_SYSTEM_URL && (
                         <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-5 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-5 shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-500">
                             <div className="text-center sm:text-left">
                                 <h3 className="text-indigo-900 font-bold text-[15px]">

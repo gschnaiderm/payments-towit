@@ -5,15 +5,22 @@ interface ClientWebhookPayload {
 
 export async function notifyClientTransactionStatus(payload: ClientWebhookPayload): Promise<boolean> {
     
-    // TODO: Cuando el otro equipo termine su API, cambiar esta variable a la URL real
-    const CLIENT_SYSTEM_API_URL = process.env.CUSTOMER_SYSTEM_URL; 
+    const CLIENT_SYSTEM_API_URL = process.env.CUSTOMER_SYSTEM_URL;
 
     if (!CLIENT_SYSTEM_API_URL) {
-        // MOCK MODE 
+        // Mock mode: without CUSTOMER_SYSTEM_URL, notifications are only logged
         await new Promise(resolve => setTimeout(resolve, 300));
         console.log(`[MOCK CLIENT SYSTEM API] Payload:`, payload);
 
         return true;
+    }
+
+    // Outbound key, separate from INTERNAL_API_SECRET (the key other services use to call us)
+    const CLIENT_SYSTEM_API_KEY = process.env.CUSTOMER_SYSTEM_API_KEY;
+
+    if (!CLIENT_SYSTEM_API_KEY) {
+        console.error(`[CLIENT SYSTEM API ERROR] CUSTOMER_SYSTEM_URL is set but CUSTOMER_SYSTEM_API_KEY is not`);
+        return false;
     }
 
     try {
@@ -21,7 +28,7 @@ export async function notifyClientTransactionStatus(payload: ClientWebhookPayloa
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-Api-Key': `${process.env.INTERNAL_API_SECRET}`
+                'X-Api-Key': CLIENT_SYSTEM_API_KEY
             },
             body: JSON.stringify(payload)
         });
