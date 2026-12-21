@@ -269,14 +269,19 @@ If Clerk asks for a verification code, use `424242` (Clerk test mode).
 
 ## Run locally
 
-**Requirements:** Node.js 20.9+, pnpm 9+, a [Neon](https://neon.tech) Postgres database (the free tier is enough), a Clerk development instance, and Mercado Pago test credentials.
+**Requirements:** Node.js 20.9+, pnpm (the version is pinned in `package.json`; a newer pnpm or Corepack switches to it), a [Neon](https://neon.tech) Postgres database (the free tier is enough), a Clerk development instance, and Mercado Pago test credentials.
 
 ```bash
 pnpm install --frozen-lockfile
 cp .env.example .env.local     # then fill in the values below
 pnpm db:migrate                # apply the SQL migrations in ./drizzle
+pnpm db:seed                   # optional: test data (development databases only)
 pnpm dev                       # http://localhost:3000
 ```
+
+`pnpm build` only runs `next build` and doesn't connect to the database (it only needs `DATABASE_URL` to be set). Migrations run on their own: locally with `pnpm db:migrate`, and on Vercel through the build command in [`vercel.json`](vercel.json) (`pnpm db:migrate && pnpm build`), so every deployment migrates the database of its own environment before building.
+
+`pnpm db:seed` creates a customer and a driver (the Clerk ids in `SEED_CUSTOMER_CLERK_ID` and `SEED_DRIVER_CLERK_ID`) with payments in every status, a refund and two disbursements. It refuses to run on a database that already has other payments unless you pass `--force`.
 
 | Variable | Description |
 |---|---|
@@ -288,6 +293,7 @@ pnpm dev                       # http://localhost:3000
 | `MP_WEBHOOK_SECRET` | Webhook signing secret from the Mercado Pago dashboard. |
 | `APP_URL` | Public base URL of this service. Used for the webhook `notification_url` and the checkout return URLs. Optional on Vercel: if it's not set, the app uses the production domain in Production and the branch URL in Preview. Required locally. |
 | `CUSTOMER_SYSTEM_URL` | Optional. Base URL of the customer service. If it's not set, payment notifications are only logged (mock mode) and the payment page hides the link to the customer app. |
+| `SEED_CUSTOMER_CLERK_ID`, `SEED_DRIVER_CLERK_ID` | Optional, only for `pnpm db:seed`. Clerk user ids that own the test data. Use your Clerk test users to see it in the UI. |
 
 **Clerk session claims.** The app reads `role`, `email` and `fullName` from the session token. In the Clerk dashboard, go to *Sessions → Customize session token* and add:
 
@@ -314,7 +320,12 @@ pnpm lint             # ESLint
 pnpm tsc --noEmit     # type check
 ```
 
-The unit tests cover the `POST` handlers of `/api/payments`, `/api/refunds` and `/api/disbursements`: authentication (401), payload validation (400), missing records (404), conflicts (409) and the happy path (201). The database layer is mocked.
+The unit tests cover:
+
+- The `POST` handlers of `/api/payments`, `/api/refunds` and `/api/disbursements`: authentication (401), payload validation (400), missing payments (404), conflicts with an active payment, refund or disbursement (409), the cancellation of a `PENDING` payment through `/api/refunds` (200) and the happy path (201). The happy-path tests check what gets written: the platform fee and net amount of a disbursement, and that refunds and disbursements change the balance but not the payment's status.
+- `getAppUrl`, which picks the public URL for Mercado Pago's callbacks in each environment.
+
+The database layer is mocked: the mocks copy the exact Drizzle query chains. Not covered yet: the `GET` and `DELETE` handlers, the admin Server Actions and the Mercado Pago webhook.
 
 Next on the testing side: integration tests against a real PostgreSQL instance, to check the parts that mocks can't, such as row locks under concurrent requests, the partial unique indexes, and the migrations themselves.
 
@@ -361,7 +372,7 @@ src/
 │   ├── payments/ refunds/ disbursements/   # user pages
 │   └── lib/                       # auth, crypto, Mercado Pago client
 ├── services/                      # business logic and DB transactions
-├── db/                            # Drizzle schema, client, migration runner
+├── db/                            # Drizzle schema, client, migration runner, seed
 ├── components/
 ├── types/
 └── proxy.ts                       # Clerk middleware (Next.js 16 "proxy")

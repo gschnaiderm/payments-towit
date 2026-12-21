@@ -12,7 +12,7 @@ Stack: Next.js 16 App Router (Route Handlers, Server Components, Server Actions)
 
 ## Commands
 
-Use **pnpm**. `npm ci` fails because `package-lock.json` is broken.
+Use **pnpm**. The version is pinned in `package.json` (`packageManager`): a newer pnpm switches to it on its own. There is no npm lockfile.
 
 | Task | Command |
 |---|---|
@@ -24,12 +24,13 @@ Use **pnpm**. `npm ci` fails because `package-lock.json` is broken.
 | One test file | `pnpm vitest run src/app/api/payments/route.test.ts` |
 | Generate a migration from `schema.ts` | `pnpm db:generate` |
 | Apply migrations | `pnpm db:migrate` |
+| Load test data into a dev database | `pnpm db:seed` |
 
 A change is done when `pnpm tsc --noEmit`, `pnpm lint` (0 errors) and `pnpm test:ci` pass.
 
 Things to know:
-- `pnpm build` runs `db:migrate` before `next build`, so it needs a live database. To check types, use `tsc`, not `build`.
-- `db:migrate`, `drizzle.config.ts` and `next dev` read `.env.local`.
+- `pnpm build` is just `next build`: it doesn't run migrations or connect to the database, but `DATABASE_URL` must be set (any value) because `src/db/index.ts` checks it on import. On Vercel, `vercel.json` sets the build command to `pnpm db:migrate && pnpm build`, so each deployment migrates the database of its own environment. To check types, use `tsc`, not `build`.
+- `db:migrate`, `db:seed`, `drizzle.config.ts` and `next dev` read `.env.local`.
 - Don't use `db:push`. Change `src/db/schema.ts`, run `db:generate`, and commit the generated SQL in `drizzle/`.
 
 ## Code map
@@ -44,6 +45,7 @@ Things to know:
 | `src/app/api/auth/sync/route.ts` | Maps the Clerk user to the internal user, sets the encrypted cookie and redirects. |
 | `src/app/admin/actions.ts` | Admin Server Actions (revert transactions). |
 | `src/db/schema.ts`, `drizzle/` | Drizzle schema and generated SQL migrations. |
+| `vercel.json` | Vercel build command: `pnpm db:migrate && pnpm build`. |
 | `src/db/queries/users.ts` | `getPaymentsUser(clerkId)`: race-free upsert that creates users lazily. |
 | `src/proxy.ts` | Clerk middleware. Next.js 16 renamed `middleware.ts` to `proxy.ts`. |
 | `src/types/error.ts` | `ActionErrorCode`: every error `code` the API can return. |
@@ -80,7 +82,7 @@ Redirect targets that come from user input (like `callback` in `auth/sync`) must
 ## Conventions
 
 - **English** for code, comments, logs, API messages and docs. Some Spanish is left in the codebase: translate it in any file you touch.
-- No `any`. For rows use `typeof payments.$inferSelect`. For a Drizzle transaction use `type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]`.
+- No `any`. For rows use the aliases in `src/db/schema.ts` (`PaymentRow`, `RefundRow`, `DisbursementRow`, `UserRow`, all `typeof <table>.$inferSelect`). For a Drizzle transaction use `Tx` from `@/db`.
 - Next.js 16: `params` and `searchParams` are Promises, so `await` them. Import `Link` from `next/link`. Before using a Next API, check `node_modules/next/dist/docs/` (see AGENTS.md).
 - Path alias: `@/*` → `src/*`.
 - Keep route handlers thin. Logic that the API and the admin panel share goes in `src/services/`, like `cancelPaymentSafely`, which both use.
@@ -98,7 +100,7 @@ Redirect targets that come from user input (like `callback` in `auth/sync`) must
 
 - The runtime uses `@neondatabase/serverless` (WebSocket `Pool`), and `src/db/migrate.ts` uses `neon-http`. Today that means a Neon database. Plain local Postgres isn't supported yet.
 - Migrations in `drizzle/` are append-only: never edit one that has been applied. **Ask before writing a migration that drops or rewrites data.**
-- `src/db/seed.ts` is out of date (it references dropped columns). Don't use it as a reference for the schema.
+- `src/db/seed.ts` (`pnpm db:seed`) loads a consistent set of test data. It refuses to run on a database that already has other payments unless you pass `--force`. Update it when the schema changes.
 
 ## Safety
 
