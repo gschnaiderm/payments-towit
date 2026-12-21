@@ -1,5 +1,5 @@
 // src/app/page.tsx
-import { Show, SignInButton } from "@clerk/nextjs";
+import { SignInButton } from "@clerk/nextjs";
 import Link from "next/link";
 import TransactionCard from "@/components/TransactionCard";
 import { Suspense } from "react";
@@ -70,8 +70,7 @@ async function PrivateDashboardSection() {
 	return (
 		<section className="w-full max-w-4xl flex flex-col items-center mx-auto">
 			<Suspense fallback={<UserBalanceSkeleton />}>
-				{/* Ahora TypeScript no se queja del nulo porque la función garantiza la devolución */}
-				<UserBalanceCard userId={paymentsUser.id_user} />
+								<UserBalanceCard userId={paymentsUser.id_user} />
 			</Suspense>
 
 			<div className="w-full bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 md:p-10 shadow-sm text-center md:text-left flex flex-col md:flex-row items-center justify-between gap-6 mb-10">
@@ -88,7 +87,7 @@ async function PrivateDashboardSection() {
 			<div className="w-full flex flex-col gap-4">
 				<h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 pl-2">Acceso directo a módulos</h2>
 
-				{/* Enlace a Pagos */}
+				{/* Link to payments */}
 				<Link href="/payments" className="group block w-full focus:outline-none">
 					<div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between shadow-sm transition-all duration-200 hover:border-blue-200 hover:shadow-md active:scale-[0.99]">
 						<div className="flex items-center gap-4">
@@ -108,7 +107,7 @@ async function PrivateDashboardSection() {
 					</div>
 				</Link>
 
-				{/* Enlace a Liquidaciones */}
+				{/* Link to disbursements */}
 				<Link href="/disbursements" className="group block w-full focus:outline-none">
 					<div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between shadow-sm transition-all duration-200 hover:border-purple-200 hover:shadow-md active:scale-[0.99]">
 						<div className="flex items-center gap-4">
@@ -128,7 +127,7 @@ async function PrivateDashboardSection() {
 					</div>
 				</Link>
 
-				{/* Enlace a Reembolsos */}
+				{/* Link to refunds */}
 				<Link href="/refunds" className="group block w-full focus:outline-none">
 					<div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between shadow-sm transition-all duration-200 hover:border-orange-200 hover:shadow-md active:scale-[0.99]">
 						<div className="flex items-center gap-4">

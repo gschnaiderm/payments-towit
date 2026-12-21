@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { users, payments, disbursements, refunds } from "@/db/schema";
 import { eq, and, sql, isNull } from "drizzle-orm";
-import { TransactionStatus } from "@/types/transaction";
 import { getPaymentsUser } from "@/db/queries/users";
 import { getFilteredDisbursements, GetDisbursementsParams } from "@/services/disbursement.service";
 import { authenticateRequest } from "@/app/lib/auth";

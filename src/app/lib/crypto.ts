@@ -4,13 +4,13 @@ const ALGORITHM = "aes-256-gcm";
 
 const getEncryptionKey = () => {
   const key = process.env.COOKIE_ENCRYPTION_KEY;
-  if (!key) throw new Error("Falta la variable ENCRYPTION_KEY en el entorno");
+  if (!key) throw new Error("COOKIE_ENCRYPTION_KEY is not set");
   return Buffer.from(key, "base64");
 };
 
 export function encrypt(text: string): string {
   const key = getEncryptionKey();
-  const iv = crypto.randomBytes(16); // Vector de inicialización único
+  const iv = crypto.randomBytes(16); // fresh random IV for every cookie
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
 
   let encrypted = cipher.update(text, "utf8", "hex");
@@ -18,7 +18,7 @@ export function encrypt(text: string): string {
 
   const authTag = cipher.getAuthTag().toString("hex");
 
-  // Guardamos las 3 piezas necesarias para desencriptar: IV + Texto + AuthTag
+  // Store the three parts needed to decrypt: IV, ciphertext and auth tag
   return `${iv.toString("hex")}:${encrypted}:${authTag}`;
 }
 
@@ -40,9 +40,9 @@ export function decrypt(encryptedData: string): string | null {
     decrypted += decipher.final("utf8");
 
     return decrypted;
-  } catch (error) {
-    // Si la cookie fue manipulada o la clave es incorrecta, cae acá
-    console.warn("Intento de manipulación de cookie detectado.");
+  } catch {
+    // Tampered cookie or wrong key: the GCM auth tag check fails
+    console.warn("Invalid session cookie: decryption failed.");
     return null;
   }
 }

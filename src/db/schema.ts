@@ -1,5 +1,5 @@
 // Drizzle schema: the source of truth for the generated SQL migrations in ./drizzle
-import { pgTable, serial, uuid, varchar, decimal, timestamp, text, integer, pgEnum, uniqueIndex, boolean} from "drizzle-orm/pg-core";
+import { pgTable, serial, uuid, varchar, decimal, timestamp, integer, pgEnum, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { TransactionStatus } from "@/types/transaction";
 

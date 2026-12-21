@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { payments } from "@/db/schema";
-import { desc, isNull, sql } from "drizzle-orm";
-import PaymentsClient from "./PaymentsClient"; // Importamos el Client Wrapper
+import { desc, sql } from "drizzle-orm";
+import PaymentsClient from "./PaymentsClient";
 import PaginationControls from "@/components/admin/PaginationControls";
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,7 @@ export default async function AdminPaymentsPage(props: PageProps) {
 	const searchParams = await props.searchParams;
 	
 	const page = Number(searchParams.page) || 1;
-	const limit = Number(searchParams.limit) || 25; // 25 por defecto como pediste
+	const limit = Number(searchParams.limit) || 25;
 	const offset = (page - 1) * limit;
 	
 	

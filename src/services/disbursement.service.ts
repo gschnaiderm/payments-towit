@@ -1,6 +1,6 @@
 import { TransactionStatus } from "@/types/transaction";
 import { db } from "@/db";
-import { disbursements, payments, users } from "@/db/schema";
+import { disbursements, users } from "@/db/schema";
 import { eq, isNull, and, sql, SQL, ilike, desc, asc, or } from "drizzle-orm";
 
 interface ServiceResponse {
@@ -20,13 +20,13 @@ export interface DisbursementResponse {
 }
 
 export interface GetDisbursementsParams {
-  userId?: number; // Lo hacemos opcional para el panel de administración
+  userId?: number; // optional: the admin panel and the API list every user
   search?: string;
   status?: string;
   sort?: string;
   page: number;
   itemsPerPage: number;
-  includeDeleted?: boolean; // Permite unificar consultas del cliente y del Control Plane
+  includeDeleted?: boolean; // the API (control plane) also lists cancelled rows
 }
 
 export async function getFilteredDisbursements(params: GetDisbursementsParams) {
@@ -43,37 +43,37 @@ export async function getFilteredDisbursements(params: GetDisbursementsParams) {
   const offset = (page - 1) * itemsPerPage;
   const conditions: SQL[] = [];
 
-  // 1. Filtro por Usuario (ahora es opcional)
+  // 1. Filter by user (optional)
   if (userId) {
     conditions.push(eq(disbursements.id_user, userId));
   }
 
-  // 2. Filtro de Borrado Lógico (Soft Delete)
+  // 2. Soft delete filter
   if (!includeDeleted) {
     conditions.push(isNull(disbursements.deleted_at));
   }
 
-  // 3. Filtro por Estado
+  // 3. Filter by status
   if (status && status !== "ALL") {
     conditions.push(eq(disbursements.status, status as TransactionStatus));
   }
 
-  // 4. Filtro de Búsqueda (Search) - Avanzado con soporte de UUID
+  // 4. Search: partial match on trip_id or on the transaction UUID as text
   if (search) {
     const searchTerm = `%${search}%`;
     conditions.push(
       or(
         ilike(disbursements.trip_id, searchTerm),
         ilike(sql`${disbursements.transaction_id}::text`, searchTerm)
-      )! // Usamos el "!" para evitar el falso positivo de TypeScript
+      )! // or() is typed as possibly undefined, but it always gets two conditions here
     );
   }
 
-  // Empaquetamos las condiciones de forma segura
+  // Combine the conditions (1=1 when there are none)
   const whereClause = conditions.length > 0 ? and(...conditions)! : sql`1=1`;
 
-  // 5. Armado dinámico de la cláusula ORDER BY
-  // (disbursements no tiene updated_at en el schema, usamos created_at)
+  // 5. ORDER BY from a whitelist of sort keys
+  // (disbursements has no updated_at column, so only created_at and amount)
   let orderByCondition;
   switch (sort) {
     case "amount_desc": orderByCondition = desc(disbursements.amount); break;
@@ -85,7 +85,7 @@ export async function getFilteredDisbursements(params: GetDisbursementsParams) {
       break;
   }
 
-  // 6. Ejecución concurrente (Data + Count)
+  // 6. Run the page query and the count in parallel
   const [data, [{ totalCount }]] = await Promise.all([
     db.select({
       transaction_id: disbursements.transaction_id,
@@ -114,13 +114,13 @@ export async function getFilteredDisbursements(params: GetDisbursementsParams) {
   const totalPages = Math.ceil(count / itemsPerPage);
   const hasNextPage = page < totalPages;
 
-  // 7. Retorno Unificado
+  // 7. Response with both shapes
   return {
-    // Firmas Legacy (Client-side usage)
+    // Legacy keys (read by the pages in this repo)
     disbursements: data,
     hasNextPage,
 
-    // Firmas Modernas (Control Plane / API usage)
+    // Current keys (control plane / API callers)
     data,
     meta: {
       totalCount: count,

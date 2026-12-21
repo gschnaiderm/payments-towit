@@ -5,14 +5,13 @@ import { refunds } from "@/db/schema";
 import { and, isNull, eq, desc } from "drizzle-orm";
 import { ReadCookieUserInformation } from "@/app/lib/auth";
 import TransactionCard from "@/components/TransactionCard";
-import SearchBar from "@/components/SearchBar";
 import TransactionControlPanel from "@/components/TransactionControlBar";
 
 export const dynamic = "force-dynamic";
 
 const ITEMS_PER_PAGE = 5;
 
-// Definición de tipos para Next.js 16
+// In Next.js 16, searchParams is a Promise
 type SearchParams = Promise<{ page?: string }>;
 
 interface DashboardProps {
@@ -20,15 +19,15 @@ interface DashboardProps {
 }
 
 export default async function RefundsPage({ searchParams }: DashboardProps) {
-	// 1. Esperamos los parámetros de la URL y calculamos la página actual
+	// 1. Read the URL params and work out the current page
 	const resolvedParams = await searchParams;
 	const currentPage = Math.max(1, Number(resolvedParams.page) || 1);
 	const offset = (currentPage - 1) * ITEMS_PER_PAGE;
 
-	// 2. Obtenemos el ID del usuario autenticado de forma segura
+	// 2. Get the internal id of the signed-in user
 	const paymentsUser = await ReadCookieUserInformation("/refunds");
 
-	// 3. Consultamos a Neon trayendo 5 elementos + 1 extra para verificar si hay una página siguiente
+	// 3. Fetch one row more than the page size to know whether there is a next page
 	const userRefunds = await db.query.refunds.findMany({
 		where: and(eq(refunds.id_user, paymentsUser.id_user), isNull(refunds.deleted_at)),
 		orderBy: [desc(refunds.created_at)],
@@ -36,16 +35,16 @@ export default async function RefundsPage({ searchParams }: DashboardProps) {
 		offset: offset,
 	});
 
-	// Verificamos si existe una página posterior evaluando el elemento extra
+	// If the extra row came back, there is a next page
 	const hasNextPage = userRefunds.length > ITEMS_PER_PAGE;
 
-	// Recortamos el array para quedarnos únicamente con los 5 correspondientes a la página actual
+	// Keep only the rows of the current page
 	const displayRefunds = userRefunds.slice(0, ITEMS_PER_PAGE);
 
 	return (
 		<div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
 
-			{/* ENCABEZADO MINIMALISTA */}
+			{/* Header */}
 			<div className="bg-white border-b border-slate-200 py-8 mb-10">
 				<div className="container mx-auto px-4 max-w-4xl">
 					<TransactionControlPanel type="refunds"/>
@@ -62,11 +61,11 @@ export default async function RefundsPage({ searchParams }: DashboardProps) {
 				</div>
 			</div>
 
-			{/* CONTENEDOR PRINCIPAL */}
+			{/* Main container */}
 			<main className="container mx-auto px-4 max-w-4xl">
 				<div className="w-full flex flex-col items-center gap-6">
 
-					{/* LISTADO DE TARJETA COMO BOTONES */}
+					{/* Transaction cards, each one a link */}
 					<div className="w-full flex flex-col items-center gap-6">
 						{displayRefunds.map((tx) => (
 							<Link
@@ -74,25 +73,22 @@ export default async function RefundsPage({ searchParams }: DashboardProps) {
 								key={tx.trip_id}
 								className="w-full flex justify-center group focus:outline-none"
 							>
-								{/* Agregamos efectos interactivos sobre la tarjeta:
-                  - shadow-md por defecto y shadow-xl al pasar el mouse.
-                  - Un sutil escalado táctil para smartphones (active:scale-[0.99]).
-                */}
+								{/* Hover lift and shadow; a slight press effect on touch screens (active:scale-[0.99]) */}
 								<div className="w-full transition-all duration-200 hover:-translate-y-1 active:scale-[0.99] group-hover:shadow-xl rounded-2xl">
 									<TransactionCard
 										tripId={tx.trip_id || "S/D"}
-										entityName={paymentsUser.fullName} // Metadata de presentación
+										entityName={paymentsUser.fullName}
 										amount={tx.amount}
 										status={tx.status || "PENDING"}
 										type={"REFUND"}
-										refundType={tx.refund_type || "No especificada"} // Información adicional para reembolsos
+										refundType={tx.refund_type || "No especificada"}
 									/>
 								</div>
 							</Link>
 						))}
 					</div>
 
-					{/* ESTADO VACÍO */}
+					{/* Empty state */}
 					{displayRefunds.length === 0 && (
 						<div className="text-center py-16 bg-white rounded-2xl border border-slate-200 border-dashed w-full">
 							<p className="text-slate-500 font-medium">No se encontraron devoluciones en esta página.</p>
@@ -104,11 +100,11 @@ export default async function RefundsPage({ searchParams }: DashboardProps) {
 						</div>
 					)}
 
-					{/* CONTROLES DE PAGINACIÓN RESPONSIVOS */}
+					{/* Pagination controls */}
 					{userRefunds.length > 0 && (
 						<div className="w-full flex items-center justify-between border-t border-slate-200 pt-6 mt-4">
 
-							{/* Botón Anterior */}
+							{/* Previous page */}
 							{currentPage > 1 ? (
 								<Link
 									href={`/refunds?page=${currentPage - 1}`}
@@ -128,12 +124,12 @@ export default async function RefundsPage({ searchParams }: DashboardProps) {
 								</div>
 							)}
 
-							{/* Indicador de Página Central */}
+							{/* Current page */}
 							<span className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm">
 								Página {currentPage}
 							</span>
 
-							{/* Botón Siguiente */}
+							{/* Next page */}
 							{hasNextPage ? (
 								<Link
 									href={`/refunds?page=${currentPage + 1}`}
