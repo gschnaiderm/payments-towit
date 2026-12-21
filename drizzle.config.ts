@@ -2,7 +2,7 @@
 import { defineConfig } from "drizzle-kit";
 import * as dotenv from "dotenv";
 
-// Cargamos el .env.local para que Drizzle Kit pueda conectarse
+// Load .env.local so Drizzle Kit can connect to the database
 dotenv.config({ path: ".env.local" });
 
 export default defineConfig({
@@ -10,6 +10,6 @@ export default defineConfig({
     out: "./drizzle",
     dialect: "postgresql",
     dbCredentials: {
-        url: process.env.NEON_DB_DATABASE_URL!,
+        url: process.env.DATABASE_URL!,
     },
 });
