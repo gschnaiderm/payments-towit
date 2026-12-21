@@ -3,45 +3,66 @@ import { NextRequest } from 'next/server';
 import { POST } from './route';
 import { getPaymentsUser } from '@/db/queries/users';
 import { db } from '@/db';
+import { payments, refunds, disbursements, users } from '@/db/schema';
 
 // ---------------------------------------------------------------------------
-// 1. MOCKS DE INFRAESTRUCTURA
+// Mocks. They copy the Drizzle chains used by executeDisbursementTransaction:
+//   tx.select().from(payments).where(...).for('update')           -> lock the payment
+//   tx.select().from(disbursements | refunds).where(...).limit(1) -> active record checks
+//   tx.insert(disbursements).values({...})
+//   tx.update(users).set({...}).where(...)
 // ---------------------------------------------------------------------------
 
-// 1.A: Mockeamos la búsqueda del usuario (Conductor)
 vi.mock('@/db/queries/users', () => ({
     getPaymentsUser: vi.fn(),
 }));
 
-// 1.B: Mockeamos el objeto interno de la transacción `tx`
+// Rows that each table returns in the current test
+let rows: { payment: object[]; refund: object[]; disbursement: object[] };
+
+function rowsFor(table: unknown): object[] {
+    if (table === payments) return rows.payment;
+    if (table === refunds) return rows.refund;
+    if (table === disbursements) return rows.disbursement;
+    throw new Error('Unexpected table in select()');
+}
+
+// The result of `.where()` can be awaited directly or end in `.for('update')` / `.limit(n)`
+function whereResult(result: object[]) {
+    return Object.assign(Promise.resolve(result), {
+        for: vi.fn(() => Promise.resolve(result)),
+        limit: vi.fn(() => Promise.resolve(result)),
+    });
+}
+
+const mockInsertValues = vi.fn();
+
 const mockTx = {
-    select: vi.fn().mockReturnThis(),
-    from: vi.fn().mockReturnThis(),
-    where: vi.fn().mockReturnThis(),
-    for: vi.fn(), // Modificaremos su valor de retorno en cada test
-    insert: vi.fn().mockReturnThis(),
-    values: vi.fn().mockResolvedValue(true),
-    update: vi.fn().mockReturnThis(),
-    set: vi.fn().mockReturnThis(),
+    select: vi.fn(() => ({
+        from: vi.fn((table: unknown) => ({
+            where: vi.fn(() => whereResult(rowsFor(table))),
+        })),
+    })),
+    insert: vi.fn(() => ({ values: mockInsertValues })),
+    update: vi.fn(() => ({
+        set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })),
+    })),
 };
 
-// 1.C: Mockeamos Drizzle ORM y forzamos a que `db.transaction` ejecute el callback pasando nuestro `mockTx`
 vi.mock('@/db', () => ({
     db: {
-        transaction: vi.fn(async (callback) => {
-            return await callback(mockTx);
-        }),
+        transaction: vi.fn(async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx)),
     },
 }));
 
 // ---------------------------------------------------------------------------
-// 2. UTILIDADES DE PRUEBA (Test Helpers)
+// Helpers
 // ---------------------------------------------------------------------------
 
 const MOCK_SECRET = 'test_super_secret';
 process.env.INTERNAL_API_SECRET = MOCK_SECRET;
 
-function createMockRequest(body: Record<string, any>, authHeader: string | null = `Bearer ${MOCK_SECRET}`) {
+function createMockRequest(body: Record<string, unknown>, authHeader: string | null = `Bearer ${MOCK_SECRET}`) {
     const headers = new Headers();
     if (authHeader) headers.set('Authorization', authHeader);
 
@@ -52,116 +73,133 @@ function createMockRequest(body: Record<string, any>, authHeader: string | null 
     });
 }
 
+const validBody = { clerkId: 'c_1', tripId: 't_1', feePercentage: 15 };
+
 // ---------------------------------------------------------------------------
-// 3. SUITE DE PRUEBAS
+// Tests
 // ---------------------------------------------------------------------------
 
 describe('POST /api/disbursements', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        // Por defecto, simulamos que el usuario siempre existe en los tests que lleguen a esa línea
         vi.mocked(getPaymentsUser).mockResolvedValue({ userId: 1, balance: '100.00', is_banned: false });
+        rows = { payment: [], refund: [], disbursement: [] };
+        mockInsertValues.mockResolvedValue(undefined);
     });
 
-    // --- GRUPO 1: Validaciones de Entrada ---
+    // --- Authentication and payload validation ---
 
-    it('Debe retornar 401 si no se envía el header de autorización', async () => {
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 15 }, null);
+    it('returns 401 when the authorization header is missing', async () => {
+        const req = createMockRequest(validBody, null);
+
         const response = await POST(req);
+        const data = await response.json();
+
         expect(response.status).toBe(401);
+        expect(data.code).toBe('NOT_AUTHORIZED');
     });
 
-    it('Debe retornar 400 si faltan parámetros requeridos', async () => {
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1' }); // Falta feePercentage
+    it('returns 400 when a required field is missing', async () => {
+        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1' });
+
         const response = await POST(req);
         const data = await response.json();
 
         expect(response.status).toBe(400);
+        expect(data.code).toBe('VALIDATION_ERROR');
         expect(data.error).toBe('Missing required parameters');
     });
 
-    it('Debe retornar 400 si el porcentaje de comisión es inválido', async () => {
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 150 });
+    it('returns 400 when the fee percentage is out of range', async () => {
+        const req = createMockRequest({ ...validBody, feePercentage: 150 });
+
         const response = await POST(req);
+
         expect(response.status).toBe(400);
     });
 
-    // --- GRUPO 2: Validaciones de Negocio y Base de Datos ---
+    // --- Business rules ---
 
-    it('Debe retornar 404 si el conductor no existe en la base de datos local', async () => {
-        // Arrange
+    it('returns 404 when the driver is not found', async () => {
         vi.mocked(getPaymentsUser).mockResolvedValue(null);
-        const req = createMockRequest({ clerkId: 'c_fantasma', tripId: 't_1', feePercentage: 15 });
+        const req = createMockRequest({ ...validBody, clerkId: 'c_ghost' });
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(404);
         expect(data.error).toBe('Driver not found in database');
     });
 
-    it('Debe retornar 404 si no se encuentra un pago registrado para ese viaje', async () => {
-        // Arrange
-        mockTx.for.mockResolvedValue([]); // Simula que el SELECT FOR UPDATE no encontró nada
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 15 });
+    it('returns 404 when the trip has no active payment', async () => {
+        const req = createMockRequest(validBody);
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(404);
         expect(data.error).toBe('Trip payment not found');
     });
 
-    it('Debe retornar 400 si el pago existe pero su estado NO es COMPLETED (Ej: PENDING)', async () => {
-        // Arrange
-        mockTx.for.mockResolvedValue([{ amount: '5000', status: 'PENDING' }]);
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 15 });
+    it('returns 400 when the payment exists but is not COMPLETED', async () => {
+        rows.payment = [{ amount: '5000', status: 'PENDING' }];
+        const req = createMockRequest(validBody);
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(400);
         expect(data.error).toContain('Cannot disburse. Payment status is PENDING');
+        expect(mockTx.insert).not.toHaveBeenCalled();
     });
 
-    it('Debe retornar 409 si ocurre un doble intento de liquidación (Error de Unique Constraint)', async () => {
-        // Arrange
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 15 });
+    it('returns 409 when the trip already has an active refund', async () => {
+        rows.payment = [{ amount: '5000', status: 'COMPLETED' }];
+        rows.refund = [{ trip_id: 't_1' }];
+        const req = createMockRequest(validBody);
 
-        // Aquí hacemos fallar la transacción entera imitando un error nativo de Postgres (23505)
-        vi.mocked(db.transaction).mockRejectedValueOnce({ code: '23505' });
-
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(409);
+        expect(data.code).toBe('ACTIVE_REFUND_EXISTS');
+        expect(mockTx.insert).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the insert hits the unique index (23505)', async () => {
+        vi.mocked(db.transaction).mockRejectedValueOnce({ code: '23505' });
+        const req = createMockRequest(validBody);
+
+        const response = await POST(req);
+        const data = await response.json();
+
+        expect(response.status).toBe(409);
+        expect(data.code).toBe('ACTIVE_DISBURSEMENT_EXISTS');
         expect(data.error).toBe('Conflict: The trip has already been disbursed.');
     });
 
-    it('Debe retornar 201 y procesar la transacción si todo es correcto (Happy Path)', async () => {
-        // Arrange
-        mockTx.for.mockResolvedValue([{ amount: '5000', status: 'COMPLETED' }]);
-        const req = createMockRequest({ clerkId: 'c_1', tripId: 't_1', feePercentage: 15 });
+    it('creates the disbursement (201) and credits the net amount to the driver', async () => {
+        rows.payment = [{ amount: '5000', status: 'COMPLETED' }];
+        const req = createMockRequest(validBody);
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(201);
         expect(data.message).toBe('Disbursement successful');
 
-        // Verificamos que se ejecutó el insert y las dos actualizaciones dentro de la transacción
-        expect(mockTx.insert).toHaveBeenCalledTimes(1);
-        expect(mockTx.update).toHaveBeenCalledTimes(2); // Uno para balance (users) y otro para el status (payments)
+        // 15% of 5000: fee 750.00, net 4250.00
+        expect(mockTx.insert).toHaveBeenCalledWith(disbursements);
+        expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({
+            trip_id: 't_1',
+            id_user: 1,
+            amount: '4250.00',
+            platform_fee: '750.00',
+            status: 'COMPLETED',
+        }));
+        // Only the driver's balance changes: disbursements don't change the payment's status
+        expect(mockTx.update).toHaveBeenCalledTimes(1);
+        expect(mockTx.update).toHaveBeenCalledWith(users);
     });
 });
