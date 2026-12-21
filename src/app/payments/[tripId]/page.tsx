@@ -11,7 +11,7 @@ import { getAppUrl } from "@/app/lib/app-url";
 import MercadoPagoButton from "@/components/MercadoPagoButton";
 import { TransactionStatus } from "@/types/transaction";
 import TransactionDetailsCard from "@/components/TransactionDetailsCard";
-import Link from "next/dist/client/link";
+import Link from "next/link";
 
 
 interface PageProps {
