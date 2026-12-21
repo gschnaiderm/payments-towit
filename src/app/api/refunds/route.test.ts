@@ -89,12 +89,15 @@ describe('POST /api/refunds', () => {
 
     // --- Authentication and payload validation ---
 
-    it('returns 401 when the authorization header is invalid', async () => {
+    it('returns 401 with the shared error shape when the authorization header is invalid', async () => {
         const req = createMockRequest(validBody, 'Bearer invalid_token');
 
         const response = await POST(req);
+        const data = await response.json();
 
         expect(response.status).toBe(401);
+        expect(data.code).toBe('NOT_AUTHORIZED');
+        expect(data.error).toEqual(expect.any(String));
     });
 
     it('returns 400 when refundType is not TOTAL or PARTIAL', async () => {
