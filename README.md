@@ -283,12 +283,11 @@ pnpm dev                       # http://localhost:3000
 | `DATABASE_URL` | Postgres connection string (Neon, pooled). |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk keys. |
 | `COOKIE_ENCRYPTION_KEY` | 32-byte key, base64-encoded: `openssl rand -base64 32`. |
-| `INTERNAL_API_SECRET` | API key the other services use to call this one. |
+| `INTERNAL_API_SECRET` | Shared secret between TowIt services, used in both directions: the other services send it to call this one, and this service sends it to the customer service (`X-Api-Key`). |
 | `MP_ACCESS_TOKEN`, `MP_PUBLIC_KEY` | Mercado Pago credentials of the test **seller** account. |
 | `MP_WEBHOOK_SECRET` | Webhook signing secret from the Mercado Pago dashboard. |
 | `APP_URL` | Public base URL of this service. Used for the webhook `notification_url` and the checkout return URLs. Optional on Vercel: if it's not set, the app uses the production domain in Production and the branch URL in Preview. Required locally. |
 | `CUSTOMER_SYSTEM_URL` | Optional. Base URL of the customer service. If it's not set, payment notifications are only logged (mock mode) and the payment page hides the link to the customer app. |
-| `CUSTOMER_SYSTEM_API_KEY` | API key this service sends to the customer service (`X-Api-Key`). Required when `CUSTOMER_SYSTEM_URL` is set. |
 
 **Clerk session claims.** The app reads `role`, `email` and `fullName` from the session token. In the Clerk dashboard, go to *Sessions → Customize session token* and add:
 

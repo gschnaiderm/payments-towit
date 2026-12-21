@@ -15,11 +15,11 @@ export async function notifyClientTransactionStatus(payload: ClientWebhookPayloa
         return true;
     }
 
-    // Outbound key, separate from INTERNAL_API_SECRET (the key other services use to call us)
-    const CLIENT_SYSTEM_API_KEY = process.env.CUSTOMER_SYSTEM_API_KEY;
+    // The same shared secret authenticates calls in both directions between TowIt services
+    const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET;
 
-    if (!CLIENT_SYSTEM_API_KEY) {
-        console.error(`[CLIENT SYSTEM API ERROR] CUSTOMER_SYSTEM_URL is set but CUSTOMER_SYSTEM_API_KEY is not`);
+    if (!INTERNAL_API_SECRET) {
+        console.error(`[CLIENT SYSTEM API ERROR] CUSTOMER_SYSTEM_URL is set but INTERNAL_API_SECRET is not`);
         return false;
     }
 
@@ -28,7 +28,7 @@ export async function notifyClientTransactionStatus(payload: ClientWebhookPayloa
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-Api-Key': CLIENT_SYSTEM_API_KEY
+                'X-Api-Key': INTERNAL_API_SECRET
             },
             body: JSON.stringify(payload)
         });
