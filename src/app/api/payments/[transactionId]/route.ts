@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cancelPaymentSafely } from "@/services/payment.service"; // Ajustá el path según tu proyecto
+import { cancelPaymentSafely } from "@/services/payment.service";
 import { authenticateRequest } from "@/app/lib/auth";
 
-// Definimos la interfaz para los parámetros dinámicos de la ruta
+// Dynamic route params (a Promise in Next.js 16)
 interface RouteContext {
     params: Promise<{
         transactionId: string;
@@ -11,11 +11,11 @@ interface RouteContext {
 
 export async function DELETE(req: NextRequest, context: RouteContext) {
     try {
-        // 1. Autorización: Proteger el endpoint (Reutilizando tu lógica de seguridad)
+        // 1. Service-to-service authentication (API key)
         const authError = authenticateRequest(req);
         if (authError) return authError;
 
-        // 2. Validación de parámetros de entrada
+        // 2. Validate the route params
         const { transactionId } = await context.params;
         if (!transactionId) {
             return NextResponse.json(
@@ -24,10 +24,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             );
         }
 
-        // 3. Ejecución de la Lógica de Negocio (Reutilizada del Server Action)
+        // 3. Business logic (shared with the admin Server Action)
         const result = await cancelPaymentSafely(transactionId);
 
-        // 4. Mapeo de la respuesta interna a Códigos HTTP Estándar
+        // 4. Map the service result to an HTTP status
         if (result.success) {
             return NextResponse.json(
                 { message: result.message },
@@ -35,7 +35,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             );
         }
 
-        // Manejo de errores de negocio esperados
+        // Expected business errors
         switch (result.errorCode) {
             case "PAYMENT_NOT_FOUND":
                 return NextResponse.json(
@@ -47,7 +47,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             case "ACTIVE_REFUND_EXISTS":
                 return NextResponse.json(
                     { error: result.message, code: result.errorCode },
-                    { status: 409 } // Conflict: El estado actual del recurso impide la acción
+                    { status: 409 } // Conflict: the current state of the trip blocks the action
                 );
 
             case "DATABASE_ERROR":
@@ -57,7 +57,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
                 );
 
             default:
-                // Fallback para códigos no mapeados
+                // Fallback for unmapped codes
                 return NextResponse.json(
                     { error: result.message || "Unknown error processing the request", code: "UNKNOWN_ERROR" },
                     { status: 400 }
@@ -65,9 +65,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
         }
 
     } catch (error) {
-        // 5. Captura de errores críticos no controlados (Ej: caída de DB, errores de sintaxis)
+        // 5. Unexpected errors (for example, the database is down)
+        console.error("[DELETE /api/payments] Unexpected error:", error);
         return NextResponse.json(
-            { error: "Error interno del servidor crítico.", code: "SERVER_ERROR" },
+            { error: "Internal server error.", code: "SERVER_ERROR" },
             { status: 500 }
         );
     }

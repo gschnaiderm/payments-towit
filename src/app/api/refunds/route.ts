@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
-import { users, payments, refunds } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
 import { getPaymentsUser } from "@/db/queries/users";
 import { getFilteredRefunds, GetRefundsParams, processRefundTransaction } from "@/services/refund.service";
+import { authenticateRequest } from "@/app/lib/auth";
 
 interface RefundPayload {
     tripId: string;
@@ -11,24 +9,15 @@ interface RefundPayload {
     refundType: "TOTAL" | "PARTIAL";
 }
 
-interface TransactionResult {
-    status: number;
-    body: {
-        message?: string;
-        error?: string;
-    };
-}
-
 export async function POST(req: NextRequest) {
     try {
-        const authError = requestAuthorization(req);
+        const authError = authenticateRequest(req);
         if (authError) return authError;
 
         const body = await req.json();
         const payloadError = validateRefundPayload(body);
         if (payloadError) return payloadError;
         const { tripId, clerkId, refundType } = body as RefundPayload;
-
 
         const user = await getPaymentsUser(clerkId);
         if (!user) {
@@ -39,7 +28,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "User is banned from receiving refunds", code: "USER_BANNED" }, { status: 403 });
         }
 
-        // Business logic and state management 
+        // Business logic and state management
         const result = await processRefundTransaction(user.userId, tripId, refundType);
 
         return NextResponse.json(result.body, { status: result.status });
@@ -52,14 +41,13 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
     try {
-        // 1. Autenticación Server-to-Server (S2S) vía API Key
-        const authError = requestAuthorization(req);
+        // 1. Service-to-service authentication (API key)
+        const authError = authenticateRequest(req);
         if (authError) return authError;
 
-        // 2. Extracción y parseo de parámetros HTTP
+        // 2. Read the query parameters
         const { searchParams } = new URL(req.url);
 
-        // Armamos el objeto respetando el contrato estricto del servicio
         const params: GetRefundsParams = {
             page: Number(searchParams.get("page")) || 1,
             itemsPerPage: Number(searchParams.get("limit")) || 25,
@@ -69,35 +57,18 @@ export async function GET(req: NextRequest) {
             includeDeleted: true,
         };
 
-        // 3. Llamada a la capa de servicio
+        // 3. Query through the service layer
         const result = await getFilteredRefunds(params);
 
-        // 4. Devolución de la respuesta
         return NextResponse.json(result, { status: 200 });
 
     } catch (error) {
-        console.error("[GET /api/refunds] Error interno:", error);
+        console.error("[GET /api/refunds] Internal error:", error);
         return NextResponse.json(
-            { error: "Ocurrió un error interno en el servidor al procesar los reembolsos.", code: "SERVER_ERROR" },
+            { error: "Internal server error while listing refunds.", code: "SERVER_ERROR" },
             { status: 500 }
         );
     }
-}
-
-function requestAuthorization(req: NextRequest): NextResponse | null {
-    const authHeader = req.headers.get("authorization")?.replace("Bearer ", "") || req.headers.get("x-api-key");
-    const expectedSecret = process.env.INTERNAL_API_SECRET;
-
-    if (!expectedSecret) {
-        console.error("INTERNAL_API_SECRET is missing in environment variables.");
-        return NextResponse.json({ error: "Internal server error." }, { status: 500 });
-    }
-
-    if (!authHeader || authHeader !== expectedSecret) {
-        return NextResponse.json({ error: "Not authorized" }, { status: 401 });
-    }
-
-    return null;
 }
 
 function validateRefundPayload(payload: Partial<RefundPayload>): NextResponse | null {
@@ -115,22 +86,6 @@ function validateRefundPayload(payload: Partial<RefundPayload>): NextResponse | 
             { error: "Invalid payload. 'refundType' must be 'TOTAL' or 'PARTIAL'.", code: "VALIDATION_ERROR" },
             { status: 400 }
         );
-    }
-
-    return null;
-}
-
-function authenticateRequest(req: NextRequest): NextResponse | null {
-    const authHeader = req.headers.get("x-api-key");
-    const expectedSecret = process.env.INTERNAL_API_SECRET;
-
-    if (!expectedSecret) {
-        console.error("INTERNAL_API_SECRET is not configured.");
-        return NextResponse.json({ error: "Internal server error." }, { status: 500 });
-    }
-
-    if (!authHeader || authHeader !== expectedSecret) {
-        return NextResponse.json({ error: "Not authorized" }, { status: 401 });
     }
 
     return null;

@@ -2,15 +2,17 @@
   "name": "proyecto-payments",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.34.10",
   "scripts": {
     "dev": "next dev",
-    "build": "npm run db:migrate && next build",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed.ts",
     "test": "vitest",
     "test:ci": "vitest run"
   },

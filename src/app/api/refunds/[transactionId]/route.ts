@@ -10,11 +10,11 @@ interface RouteContext {
 
 export async function DELETE(req: NextRequest, context: RouteContext) {
     try {
-        // 1. Autorización
+        // 1. Service-to-service authentication (API key)
         const authError = authenticateRequest(req);
         if (authError) return authError;
 
-        // 2. Validación de parámetros
+        // 2. Validate the route params
         const { transactionId } = await context.params;
         if (!transactionId) {
             return NextResponse.json(
@@ -23,10 +23,10 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             );
         }
 
-        // 3. Ejecución de la Lógica de Negocio
+        // 3. Business logic
         const result = await cancelRefundSafely(transactionId);
 
-        // 4. Mapeo de la respuesta a Códigos HTTP Estándar
+        // 4. Map the service result to an HTTP status
         if (result.success) {
             return NextResponse.json(
                 { message: result.message },
@@ -34,7 +34,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             );
         }
 
-        // Inferencia de errores basada en el mensaje del servicio
+        // The status is inferred from the text of the service's message, so rewording a message can change the status
         const errorMessage = result.message?.toLowerCase() || "";
 
         if (errorMessage.includes("not found")) {
@@ -51,15 +51,16 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
             );
         }
 
-        // Fallback genérico
+        // Fallback for other business errors
         return NextResponse.json(
-            { error: result.message || "Error al procesar la cancelación del reembolso.", code: "UNKNOWN_ERROR" },
+            { error: result.message || "Could not cancel the refund.", code: "UNKNOWN_ERROR" },
             { status: 400 }
         );
 
     } catch (error) {
+        console.error("[DELETE /api/refunds] Unexpected error:", error);
         return NextResponse.json(
-            { error: "Error interno del servidor crítico.", code: "SERVER_ERROR" },
+            { error: "Internal server error.", code: "SERVER_ERROR" },
             { status: 500 }
         );
     }

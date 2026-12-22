@@ -1,11 +1,7 @@
 import React from "react";
 import Link from "next/link";
-import { db } from "@/db";
-import { disbursements } from "@/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
 import { ReadCookieUserInformation } from "@/app/lib/auth";
 import TransactionCard from "@/components/TransactionCard";
-import SearchBar from "@/components/SearchBar";
 import TransactionControlPanel from "@/components/TransactionControlBar";
 import { getFilteredDisbursements } from "@/services/disbursement.service";
 
@@ -13,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const ITEMS_PER_PAGE = 5;
 
-// Definición de tipos para Next.js 16
+// In Next.js 16, searchParams is a Promise
 type SearchParams = Promise<{ 
     page?: string;
     search?: string;
@@ -26,14 +22,14 @@ interface DashboardProps {
 }
 
 export default async function DisbursementsPage({ searchParams }: DashboardProps) {
-	// 1. Esperamos los parámetros de la URL y calculamos la página actual
+	// 1. Read the URL params and work out the current page
 	const resolvedParams = await searchParams;
 	const currentPage = Math.max(1, Number(resolvedParams.page) || 1);
 	const searchTerm = resolvedParams.search;
 	const statusFilter = resolvedParams.status;
 	const sortParam = resolvedParams.sort;
 
-	// 2. Obtenemos el ID del usuario autenticado de forma segura
+	// 2. Get the internal id of the signed-in user
 	const paymentsUser = await ReadCookieUserInformation("/payments");
 
 	const { disbursements: displayDisbursements, hasNextPage } = await getFilteredDisbursements({
@@ -48,7 +44,7 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 	return (
 		<div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
 
-			{/* ENCABEZADO MINIMALISTA */}
+			{/* Header */}
 			<div className="bg-white border-b border-slate-200 py-8 mb-10">
 				<div className="container mx-auto px-4 max-w-4xl">
 					<TransactionControlPanel type="disbursements"/>
@@ -65,11 +61,11 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 				</div>
 			</div>
 
-			{/* CONTENEDOR PRINCIPAL */}
+			{/* Main container */}
 			<main className="container mx-auto px-4 max-w-4xl">
 				<div className="w-full flex flex-col items-center gap-6">
 
-					{/* LISTADO DE TARJETA COMO BOTONES */}
+					{/* Transaction cards, each one a link */}
 					<div className="w-full flex flex-col items-center gap-6">
 						{displayDisbursements.map((tx) => (
 							<Link
@@ -77,14 +73,11 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 								key={tx.trip_id}
 								className="w-full flex justify-center group focus:outline-none"
 							>
-								{/* Agregamos efectos interactivos sobre la tarjeta:
-                  - shadow-md por defecto y shadow-xl al pasar el mouse.
-                  - Un sutil escalado táctil para smartphones (active:scale-[0.99]).
-                */}
+								{/* Hover lift and shadow; a slight press effect on touch screens (active:scale-[0.99]) */}
 								<div className="w-full transition-all duration-200 hover:-translate-y-1 active:scale-[0.99] group-hover:shadow-xl rounded-2xl">
 									<TransactionCard
 										tripId={tx.trip_id || "S/D"}
-										entityName={paymentsUser.fullName} // Metadata de presentación
+										entityName={paymentsUser.fullName}
 										amount={tx.amount}
 										status={tx.status || "PENDING"}
 										type={"DISBURSEMENT"}
@@ -94,7 +87,7 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 						))}
 					</div>
 
-					{/* ESTADO VACÍO */}
+					{/* Empty state */}
 					{displayDisbursements.length === 0 && (
 						<div className="text-center py-16 bg-white rounded-2xl border border-slate-200 border-dashed w-full">
 							<p className="text-slate-500 font-medium">No se encontraron desembolsos en esta página.</p>
@@ -106,11 +99,11 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 						</div>
 					)}
 
-					{/* CONTROLES DE PAGINACIÓN RESPONSIVOS */}
+					{/* Pagination controls */}
 					{displayDisbursements.length > 0 && (
 						<div className="w-full flex items-center justify-between border-t border-slate-200 pt-6 mt-4">
 
-							{/* Botón Anterior */}
+							{/* Previous page */}
 							{currentPage > 1 ? (
 								<Link
 									href={`/disbursements?page=${currentPage - 1}`}
@@ -130,12 +123,12 @@ export default async function DisbursementsPage({ searchParams }: DashboardProps
 								</div>
 							)}
 
-							{/* Indicador de Página Central */}
+							{/* Current page */}
 							<span className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm">
 								Página {currentPage}
 							</span>
 
-							{/* Botón Siguiente */}
+							{/* Next page */}
 							{hasNextPage ? (
 								<Link
 									href={`/disbursements?page=${currentPage + 1}`}

@@ -1,5 +1,5 @@
-// Translates db schemas defined in documentation to TS code
-import { pgTable, serial, uuid, varchar, decimal, timestamp, text, integer, pgEnum, uniqueIndex, boolean} from "drizzle-orm/pg-core";
+// Drizzle schema: the source of truth for the generated SQL migrations in ./drizzle
+import { pgTable, serial, uuid, varchar, decimal, timestamp, integer, pgEnum, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { TransactionStatus } from "@/types/transaction";
 
@@ -17,9 +17,9 @@ export const users = pgTable('users', {
 export const payments = pgTable('payments', {
     transaction_id: uuid('transaction_id').defaultRandom().primaryKey(),
     trip_id: varchar('trip_id', { length: 255 }).notNull(),
-    id_user: integer('id_user').references(() => users.id_user).notNull(), // FK al usuario que paga
+    id_user: integer('id_user').references(() => users.id_user).notNull(), // user who pays
     amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-    external_id: varchar('external_id', { length: 255 }), // Puede ser null hasta que MP lo confirme
+    external_id: varchar('external_id', { length: 255 }), // Mercado Pago payment id; null until MP reports the payment
     status: varchar('status', { length: 50 }).$type<TransactionStatus>().notNull().default('PENDING'),
     created_at: timestamp('created_at').defaultNow().notNull(),
     updated_at: timestamp('updated_at').defaultNow().notNull(),
@@ -36,7 +36,7 @@ export const disbursements = pgTable('disbursements', {
     transaction_id: uuid('transaction_id').defaultRandom().primaryKey(),
     trip_id: varchar('trip_id', { length: 255 }).notNull(),
     amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-    id_user: integer('id_user').references(() => users.id_user).notNull(), // FK al usuario que recibe
+    id_user: integer('id_user').references(() => users.id_user).notNull(), // driver who receives the money
     platform_fee: decimal('platform_fee', { precision: 12, scale: 2 }).notNull(),
     status: varchar('status', { length: 50 }).$type<TransactionStatus>().notNull().default('PENDING'),
     created_at: timestamp('created_at').defaultNow().notNull(),
@@ -52,8 +52,8 @@ export const refunds = pgTable('refunds', {
     transaction_id: uuid('transaction_id').defaultRandom().primaryKey(),
     trip_id: varchar('trip_id', { length: 255 }).notNull(),
     amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-    id_user: integer('id_user').references(() => users.id_user).notNull(), // FK al usuario devuelto
-    refund_type: refundTypeEnum('refund_type').notNull(), // ej: 'TOTAL', 'PARTIAL'
+    id_user: integer('id_user').references(() => users.id_user).notNull(), // customer who gets the money back
+    refund_type: refundTypeEnum('refund_type').notNull(), // 'TOTAL' or 'PARTIAL'
     status: varchar('status', { length: 50 }).$type<TransactionStatus>().notNull().default('PENDING'),
     created_at: timestamp('created_at').defaultNow().notNull(),
     deleted_at: timestamp('deleted_at'),
@@ -62,3 +62,9 @@ export const refunds = pgTable('refunds', {
         .on(table.trip_id)
         .where(sql`${table.deleted_at} IS NULL`),
 }));
+
+// Row types, as Drizzle returns them from a select (numeric columns come back as strings)
+export type UserRow = typeof users.$inferSelect;
+export type PaymentRow = typeof payments.$inferSelect;
+export type DisbursementRow = typeof disbursements.$inferSelect;
+export type RefundRow = typeof refunds.$inferSelect;

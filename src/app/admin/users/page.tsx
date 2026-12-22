@@ -14,7 +14,7 @@ export default async function AdminUsersPage(props: PageProps) {
   const searchParams = await props.searchParams;
 	
 	const page = Number(searchParams.page) || 1;
-	const limit = Number(searchParams.limit) || 25; // 25 por defecto como pediste
+	const limit = Number(searchParams.limit) || 25;
 	const offset = (page - 1) * limit;
   
   const [paginatedUsers, [{ totalCount }]] = await Promise.all([

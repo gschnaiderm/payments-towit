@@ -4,49 +4,43 @@ import { POST } from './route';
 import { getPaymentsUser } from '@/db/queries/users';
 
 // ---------------------------------------------------------------------------
-// 1. MOCKS DE INFRAESTRUCTURA (Drizzle ORM y Dependencias Externas)
+// Mocks. They copy the exact Drizzle chains used by executePaymentInsertion:
+//   db.select().from(payments).where(...).limit(1)     -> active payment check
+//   db.insert(payments).values({...}).returning({...}) -> insert
 // ---------------------------------------------------------------------------
 
-// Usamos vi.hoisted para elevar la creación de la variable junto con el mock
-const { mockReturning } = vi.hoisted(() => {
-    return {
-        mockReturning: vi.fn(),
-    };
-});
+const { mockLimit, mockValues, mockReturning } = vi.hoisted(() => ({
+    mockLimit: vi.fn(),
+    mockValues: vi.fn(),
+    mockReturning: vi.fn(),
+}));
 
 vi.mock('@/db', () => ({
     db: {
-        insert: vi.fn().mockReturnValue({
-            values: vi.fn().mockReturnValue({
-                onConflictDoNothing: vi.fn().mockReturnValue({
-                    returning: mockReturning,
-                }),
-            }),
-        }),
+        select: vi.fn(() => ({
+            from: vi.fn(() => ({
+                where: vi.fn(() => ({ limit: mockLimit })),
+            })),
+        })),
+        insert: vi.fn(() => ({ values: mockValues })),
     },
 }));
 
-// Mockeamos la función de base de datos que busca al usuario
 vi.mock('@/db/queries/users', () => ({
     getPaymentsUser: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
-// 2. UTILIDADES DE PRUEBA (Test Helpers)
+// Helpers
 // ---------------------------------------------------------------------------
 
 const MOCK_SECRET = 'test_super_secret';
 process.env.INTERNAL_API_SECRET = MOCK_SECRET;
 
-/**
- * Helper para construir un NextRequest simulado con tipado fuerte.
- */
-function createMockRequest(body: Record<string, any>, authHeader: string | null = `Bearer ${MOCK_SECRET}`) {
+function createMockRequest(body: Record<string, unknown>, authHeader: string | null = `Bearer ${MOCK_SECRET}`) {
     const headers = new Headers();
-    if (authHeader) {
-        headers.set('Authorization', authHeader);
-    }
-    
+    if (authHeader) headers.set('Authorization', authHeader);
+
     return new NextRequest('http://localhost:3000/api/payments', {
         method: 'POST',
         headers,
@@ -55,106 +49,89 @@ function createMockRequest(body: Record<string, any>, authHeader: string | null 
 }
 
 // ---------------------------------------------------------------------------
-// 3. SUITE DE PRUEBAS
+// Tests
 // ---------------------------------------------------------------------------
 
 describe('POST /api/payments', () => {
-    
-    // Limpiamos los mocks antes de cada test para evitar contaminación de estado (Golden Rule en QA)
+
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(getPaymentsUser).mockResolvedValue({ userId: 99, balance: '0', is_banned: false });
+        mockLimit.mockResolvedValue([]);
+        mockValues.mockReturnValue({ returning: mockReturning });
     });
 
-    it('Debe retornar 401 si no se envía el header de autorización', async () => {
-        // Arrange
+    it('returns 401 when the authorization header is missing', async () => {
         const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 }, null);
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(401);
-        expect(data.error).toBe('Not authorized');
+        expect(data.code).toBe('NOT_AUTHORIZED');
     });
 
-    it('Debe retornar 401 si el token es inválido', async () => {
-        // Arrange
-        const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 }, 'Bearer token_falso');
+    it('returns 401 when the token is invalid', async () => {
+        const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 }, 'Bearer fake_token');
 
-        // Act
         const response = await POST(req);
 
-        // Assert
         expect(response.status).toBe(401);
     });
 
-    it('Debe retornar 400 si faltan parámetros en el payload', async () => {
-        // Arrange (falta el amount)
+    it('returns 400 when a field is missing from the payload', async () => {
         const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1' });
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(400);
+        expect(data.code).toBe('VALIDATION_ERROR');
         expect(data.error).toContain('Invalid payload');
     });
 
-    it('Debe retornar 400 si el monto (amount) es 0 o negativo', async () => {
-        // Arrange
+    it('returns 400 when the amount is 0 or negative', async () => {
         const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: -500 });
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(400);
         expect(data.error).toBe('The amount must be greater than 0');
     });
 
-    it('Debe retornar 409 si el pago ya existe (Validación de Idempotencia por DB)', async () => {
-        // Arrange
+    it('returns 409 when the trip already has an active payment', async () => {
+        mockLimit.mockResolvedValue([{ transaction_id: 'existing-tx' }]);
         const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 });
-        
-        // Simulamos que el usuario existe
-        vi.mocked(getPaymentsUser).mockResolvedValue({ userId: 99, balance: '0', is_banned: false });
-        
-        // Simulamos que Postgres rechazó el INSERT (onConflictDoNothing devuelve array vacío)
-        mockReturning.mockResolvedValue([]); 
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(409);
+        expect(data.code).toBe('ACTIVE_PAYMENT_EXISTS');
         expect(data.error).toBe('Payment already exists.');
+        expect(mockValues).not.toHaveBeenCalled();
     });
 
-    it('Debe retornar 201 y el ID de transacción si todo es correcto (Happy Path)', async () => {
-        // Arrange
-        const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 });
-        const mockTxId = 'uuid-transaccion-exitosa-789';
-        
-        vi.mocked(getPaymentsUser).mockResolvedValue({ userId: 99, balance: '0', is_banned: false });
-        
-        // Simulamos que Postgres insertó correctamente y devolvió el ID
+    it('returns 201 and the transaction id when everything is valid', async () => {
+        const mockTxId = 'uuid-successful-transaction-789';
         mockReturning.mockResolvedValue([{ transactionId: mockTxId }]);
+        const req = createMockRequest({ tripId: 'TRP-123', clerkId: 'user_1', amount: 5000 });
 
-        // Act
         const response = await POST(req);
         const data = await response.json();
 
-        // Assert
         expect(response.status).toBe(201);
         expect(data.message).toBe('Transaction created successfully');
         expect(data.transaction_id).toBe(mockTxId);
-        
-        // Verificamos que la función de DB fue llamada con los argumentos correctos
+
         expect(getPaymentsUser).toHaveBeenCalledWith('user_1');
+        expect(mockValues).toHaveBeenCalledWith(expect.objectContaining({
+            trip_id: 'TRP-123',
+            id_user: 99,
+            amount: '5000',
+            status: 'PENDING',
+        }));
         expect(mockReturning).toHaveBeenCalledOnce();
     });
 });

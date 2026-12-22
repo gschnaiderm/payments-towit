@@ -2,13 +2,14 @@
 
 import React from "react";
 import DataView, { ColumnDef } from "@/components/admin/DataView";
+import type { UserRow } from "@/db/schema";
 
 interface UsersClientProps {
-  data: any[]; 
+  data: UserRow[];
 }
 
 export default function UsersClient({ data }: UsersClientProps) {
-  const columns: ColumnDef<any>[] = [
+  const columns: ColumnDef<UserRow>[] = [
     { header: "ID Interno", accessorKey: "id_user" },
     { 
       header: "Clerk ID", 
@@ -27,7 +28,6 @@ export default function UsersClient({ data }: UsersClientProps) {
     }
   ];
 
-  // Observa que NO pasamos la propiedad 'actions'. 
-  // El componente DataView renderizará la tabla sin checkboxes de selección.
+  // No 'actions' prop: users are read-only here
   return <DataView title="Directorio de Cuentas" data={data} columns={columns} keyExtractor={(row) => String(row.id_user)} />;
 }

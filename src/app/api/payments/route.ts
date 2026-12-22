@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
             { status: 201 }
         );
 
-    } catch (error: any) {
-        if (error.message === 'BANNED_USER') {
+    } catch (error) {
+        if (error instanceof Error && error.message === 'BANNED_USER') {
             return NextResponse.json(
                 { code: "BANNED_USER" },
                 { status: 403 }
@@ -78,61 +78,55 @@ function requestDataValidation(payload: Partial<PaymentPayload>): NextResponse |
 async function executePaymentInsertion(tripId: string, clerkId: string, amount: number): Promise<string | null> {
     const user = await getPaymentsUser(clerkId);
     if (!user) {
-        throw new Error(`El usuario de Clerk ${clerkId} no existe en la base de datos local.`);
+        throw new Error(`Clerk user ${clerkId} does not exist in the local database.`);
     }
 
     if (user.is_banned) {
         throw new Error('BANNED_USER');
     }
 
-    try {
-        const existingPayment = await db.select()
-            .from(payments)
-            .where(
-                and(
-                    eq(payments.trip_id, tripId),
-                    isNull(payments.deleted_at)
-                )
+    const existingPayment = await db.select()
+        .from(payments)
+        .where(
+            and(
+                eq(payments.trip_id, tripId),
+                isNull(payments.deleted_at)
             )
-            .limit(1);
-            
-        if (existingPayment.length > 0) {
-            console.warn(`[DB] Intento de pago duplicado interceptado para el viaje: ${tripId}`);
-            return null;
-        }
+        )
+        .limit(1);
 
-        const result = await db.insert(payments).values({
-            trip_id: tripId,
-            id_user: user.userId,
-            amount: amount.toString(),
-            status: "PENDING",
-            external_id: null,
-            deleted_at: null,
-        }).returning({
-            transactionId: payments.transaction_id,
-        });
-
-        if (result.length === 0) {
-            return null;
-        }
-
-        return result[0].transactionId;
-
-    } catch (error: any) {
-        throw error;
+    if (existingPayment.length > 0) {
+        console.warn(`[DB] Duplicate payment attempt blocked for trip: ${tripId}`);
+        return null;
     }
+
+    const result = await db.insert(payments).values({
+        trip_id: tripId,
+        id_user: user.userId,
+        amount: amount.toString(),
+        status: "PENDING",
+        external_id: null,
+        deleted_at: null,
+    }).returning({
+        transactionId: payments.transaction_id,
+    });
+
+    if (result.length === 0) {
+        return null;
+    }
+
+    return result[0].transactionId;
 }
 
 export async function GET(req: NextRequest) {
     try {
-        // 1. Autorización
+        // 1. Service-to-service authentication (API key)
         const authError = authenticateRequest(req);
         if (authError) return authError;
 
-        // 2. Extracción y parseo de parámetros HTTP
+        // 2. Read the query parameters (the API's `limit` maps to itemsPerPage)
         const { searchParams } = new URL(req.url);
 
-        // CORRECCIÓN: Adaptamos los nombres a la interfaz GetPaymentsParams
         const params: GetPaymentsParams = {
             page: Number(searchParams.get("page")) || 1,
             itemsPerPage: Number(searchParams.get("limit")) || 25,
@@ -142,16 +136,15 @@ export async function GET(req: NextRequest) {
             includeDeleted: true,
         };
 
-        // 3. Llamada a la capa de servicio usando la función unificada
+        // 3. Query through the service layer
         const result = await getFilteredPayments(params);
 
-        // 4. Devolución de la respuesta
         return NextResponse.json(result, { status: 200 });
 
     } catch (error) {
-        console.error("[GET /api/payments] Error interno:", error);
+        console.error("[GET /api/payments] Internal error:", error);
         return NextResponse.json(
-            { error: "Ocurrió un error interno en el servidor al procesar los pagos.", code: "SERVER_ERROR" },
+            { error: "Internal server error while listing payments.", code: "SERVER_ERROR" },
             { status: 500 }
         );
     }

@@ -1,12 +1,7 @@
-import React, { Suspense } from "react";
+import React from "react";
 import Link from "next/link";
-import { db } from "@/db";
-import { payments } from "@/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
 import { ReadCookieUserInformation } from "@/app/lib/auth";
 import TransactionCard from "@/components/TransactionCard";
-import UserBalanceCard from "@/components/UserBalanceCard";
-import SearchBar from "@/components/SearchBar";
 import TransactionControlPanel from "@/components/TransactionControlBar";
 import { getFilteredPayments } from "@/services/payment.service";
 
@@ -26,14 +21,14 @@ interface DashboardProps {
 }
 
 export default async function PaymentsPage({ searchParams }: DashboardProps) {
-	// 1. Esperamos los parámetros de la URL y calculamos la página actual
+	// 1. Read the URL params and work out the current page
 	const resolvedParams = await searchParams;
 	const currentPage = Math.max(1, Number(resolvedParams.page) || 1);
 	const searchTerm = resolvedParams.search;
     const statusFilter = resolvedParams.status;
     const sortParam = resolvedParams.sort;
 
-	// 2. Obtenemos el ID del usuario autenticado de forma segura
+	// 2. Get the internal id of the signed-in user
 	const paymentsUser = await ReadCookieUserInformation("/payments");
 
 	const { payments: displayPayments, hasNextPage } = await getFilteredPayments({
@@ -49,7 +44,7 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 		<div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
 
 
-			{/* ENCABEZADO MINIMALISTA */}
+			{/* Header */}
 			<div className="bg-white border-b border-slate-200 py-8 mb-10">
 				<div className="container mx-auto px-4 max-w-4xl">
 					<TransactionControlPanel type="payments"/>
@@ -65,11 +60,11 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 				</div>
 			</div>
 
-			{/* CONTENEDOR PRINCIPAL */}
+			{/* Main container */}
 			<main className="container mx-auto px-4 max-w-4xl">
 				<div className="w-full flex flex-col items-center gap-6">
 
-					{/* LISTADO DE TARJETA COMO BOTONES */}
+					{/* Transaction cards, each one a link */}
 					<div className="w-full flex flex-col items-center gap-6">
 						{displayPayments.map((tx) => (
 							<Link
@@ -80,7 +75,7 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 								<div className="w-full transition-all duration-200 hover:-translate-y-1 active:scale-[0.99] group-hover:shadow-xl rounded-2xl">
 									<TransactionCard
 										tripId={tx.trip_id || "S/D"}
-										entityName={paymentsUser.fullName} // Metadata de presentación
+										entityName={paymentsUser.fullName}
 										amount={tx.amount}
 										status={tx.status || "PENDING"}
 										type={"PAYMENT"}
@@ -90,7 +85,7 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 						))}
 					</div>
 
-					{/* ESTADO VACÍO */}
+					{/* Empty state */}
 					{displayPayments.length === 0 && (
 						<div className="text-center py-16 bg-white rounded-2xl border border-slate-200 border-dashed w-full">
 							<p className="text-slate-500 font-medium">No se encontraron transacciones en esta página.</p>
@@ -102,11 +97,11 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 						</div>
 					)}
 
-					{/* CONTROLES DE PAGINACIÓN RESPONSIVOS */}
+					{/* Pagination controls */}
 					{displayPayments.length > 0 && (
 						<div className="w-full flex items-center justify-between border-t border-slate-200 pt-6 mt-4">
 
-							{/* Botón Anterior */}
+							{/* Previous page */}
 							{currentPage > 1 ? (
 								<Link
 									href={`/payments?page=${currentPage - 1}`}
@@ -126,12 +121,12 @@ export default async function PaymentsPage({ searchParams }: DashboardProps) {
 								</div>
 							)}
 
-							{/* Indicador de Página Central */}
+							{/* Current page */}
 							<span className="text-sm font-semibold text-slate-700 bg-white border border-slate-200 px-4 py-2 rounded-lg shadow-sm">
 								Página {currentPage}
 							</span>
 
-							{/* Botón Siguiente */}
+							{/* Next page */}
 							{hasNextPage ? (
 								<Link
 									href={`/payments?page=${currentPage + 1}`}

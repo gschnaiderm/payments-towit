@@ -1,17 +1,16 @@
 // src/app/payments/[tripId]/page.tsx
-import { auth } from "@clerk/nextjs/server";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { payments } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
-import { MercadoPagoConfig, Preference } from "mercadopago";
+import { Preference } from "mercadopago";
 import { client } from "@/app/lib/mercadoPago";
 import { ReadCookieUserInformation } from "@/app/lib/auth";
 import { getAppUrl } from "@/app/lib/app-url";
 import MercadoPagoButton from "@/components/MercadoPagoButton";
 import { TransactionStatus } from "@/types/transaction";
 import TransactionDetailsCard from "@/components/TransactionDetailsCard";
-import Link from "next/dist/client/link";
+import Link from "next/link";
 
 
 interface PageProps {
@@ -39,11 +38,14 @@ export default async function TripPaymentPage({ params }: PageProps) {
 
     // Pay via Mercado Pago if the payment is pending
     if (payment.status === "PENDING") {
-        let preferenceId: string;
-        
+        // Only the Mercado Pago call goes inside try/catch. The JSX is built afterwards,
+        // because a try/catch around JSX doesn't catch rendering errors.
+        let preferenceId: string | undefined;
+        let preferenceFailed = false;
+
         try {
             const preference = new Preference(client);
-            
+
             const baseUrl = getAppUrl();
 
             const result = await preference.create({
@@ -69,18 +71,24 @@ export default async function TripPaymentPage({ params }: PageProps) {
                 }
             });
 
-            if (!result.id) return(
+            preferenceId = result.id;
+        } catch (error) {
+            console.error("Error creating the Mercado Pago preference:", error);
+            preferenceFailed = true;
+        }
+
+        if (preferenceFailed) {
+            return <div>Error al conectar con la pasarela de pagos.</div>;
+        }
+
+        if (!preferenceId) {
+            return (
                 <div className="min-h-screen flex items-center justify-center bg-slate-50">
                     <p className="text-xl text-slate-600 font-semibold">MercadoPago did not return a preference ID</p>
                 </div>
             );
-            preferenceId = result.id;
-
-        } catch (error) {
-            console.error("Error creating the Mercado Pago preference:", error);
-            return <div>Error al conectar con la pasarela de pagos.</div>;
         }
-        
+
         return (
             <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center p-4">
                 <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-200 max-w-md w-full text-center">

@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { refunds } from "@/db/schema";
-import { desc, isNull, sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import RefundsClient from "./RefundsClient";
 import PaginationControls from "@/components/admin/PaginationControls";
 
@@ -14,7 +14,7 @@ export default async function AdminRefundsPage(props: PageProps) {
 	const searchParams = await props.searchParams;
 
 	const page = Number(searchParams.page) || 1;
-	const limit = Number(searchParams.limit) || 25; // 25 por defecto como pediste
+	const limit = Number(searchParams.limit) || 25;
 	const offset = (page - 1) * limit;
 
 	const [paginatedRefunds, [{ totalCount }]] = await Promise.all([

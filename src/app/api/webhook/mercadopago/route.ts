@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/db";
-import { payments } from "@/db/schema";
+import { db, type Tx } from "@/db";
+import { payments, type PaymentRow } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { Payment } from "mercadopago";
 import { client } from "@/app/lib/mercadoPago";
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
         return createResponse("Webhook processed successfully");
 
     } catch (error) {
-        console.error(`[Webhook MP] Error interno:`, error);
+        console.error(`[Webhook MP] Internal error:`, error);
         return createResponse("Internal Server Error", 500);
     }
 }
@@ -122,14 +122,14 @@ async function processMercadoPagoPayment(mpPaymentId: string): Promise<PaymentOu
 
         if (!isAmountValid(amount, dbPayment.amount, transactionId)) return null;
 
-        // 3. Delegamos a la Máquina de Estados
+        // Hand over to the state machine
         return await applyPaymentStateMachine(tx, dbPayment, newStatus, mpPaymentId);
     });
 }
 
 async function applyPaymentStateMachine(
-    tx: any, 
-    dbPayment: any, 
+    tx: Tx,
+    dbPayment: PaymentRow,
     newStatus: InternalPaymentStatus, 
     mpPaymentId: string
 ): Promise<PaymentOutcome> {
@@ -154,7 +154,7 @@ async function applyPaymentStateMachine(
 }
 
 
-async function executeAutoRefundAction(tx: any, dbPayment: any, mpPaymentId: string): Promise<PaymentOutcome> {
+async function executeAutoRefundAction(tx: Tx, dbPayment: PaymentRow, mpPaymentId: string): Promise<PaymentOutcome> {
     console.log(`[Webhook MP] Late payment detected. Initiating auto-refund for ${dbPayment.transaction_id}`);
     
     await tx.update(payments)
@@ -170,14 +170,14 @@ async function executeAutoRefundAction(tx: any, dbPayment: any, mpPaymentId: str
         dbPayment 
     );
 
-    if (refundResult.status !== 201) throw new Error(`Auto-refund falló con status ${refundResult.status}`);
+    if (refundResult.status !== 201) throw new Error(`Auto-refund failed with status ${refundResult.status}`);
     
     return { shouldNotify: false };
 }
 
 async function executeStandardUpdateAction(
-    tx: any, 
-    dbPayment: any, 
+    tx: Tx,
+    dbPayment: PaymentRow,
     newStatus: InternalPaymentStatus, 
     mpPaymentId: string
 ): Promise<PaymentOutcome> {
@@ -201,7 +201,7 @@ async function executeStandardUpdateAction(
     };
 }
 
-async function executeSilentLinkAction(tx: any, dbPayment: any, mpPaymentId: string): Promise<PaymentOutcome> {
+async function executeSilentLinkAction(tx: Tx, dbPayment: PaymentRow, mpPaymentId: string): Promise<PaymentOutcome> {
     
     await tx.update(payments)
         .set({
@@ -210,7 +210,7 @@ async function executeSilentLinkAction(tx: any, dbPayment: any, mpPaymentId: str
         })
         .where(eq(payments.transaction_id, dbPayment.transaction_id));
 
-    console.log(`[Webhook MP] Vinculación silenciosa: external_id ${mpPaymentId} enlazado a la transacción ${dbPayment.transaction_id} (Estado retenido en ${dbPayment.status})`);
+    console.log(`[Webhook MP] Silent link: external_id ${mpPaymentId} linked to transaction ${dbPayment.transaction_id} (status kept as ${dbPayment.status})`);
 
     // Return this to not notify the client system
     return { shouldNotify: false };
@@ -226,21 +226,20 @@ async function fetchMercadoPagoData(mpPaymentId: string) {
             console.warn(`[Webhook MP] Ignored payment: No external_reference. MP ID: ${mpPaymentId}`);
         }
         return data;
-    } catch (error) {
-        console.warn(`[ESCUDO MP] Inexistent payment in MP: ${mpPaymentId}`);
+    } catch {
+        console.warn(`[Webhook MP] Payment not found in Mercado Pago: ${mpPaymentId}`);
         return null;
     }
 }
 
-async function fetchPaymentForUpdate(tx: any, transactionId: string) {
-    const record = await tx.select()
+async function fetchPaymentForUpdate(tx: Tx, transactionId: string): Promise<PaymentRow | undefined> {
+    const [record] = await tx.select()
         .from(payments)
         .where(and(eq(payments.transaction_id, transactionId), isNull(payments.deleted_at)))
         .limit(1)
-        .for('update')
-        .then((res: any[]) => res[0]);
-        
-    if (!record) console.error(`[ALERTA MP] Inexistent transaction in DB: ${transactionId}`);
+        .for('update');
+
+    if (!record) console.error(`[Webhook MP] Transaction not found in DB: ${transactionId}`);
     return record;
 }
 

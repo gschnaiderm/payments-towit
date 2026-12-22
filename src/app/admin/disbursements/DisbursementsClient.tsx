@@ -3,13 +3,14 @@
 import React from "react";
 import DataView, { ColumnDef, ActionDef } from "@/components/admin/DataView";
 import { adminCancelDisbursementAction } from "../actions";
+import type { DisbursementRow } from "@/db/schema";
 
 interface DisbursementsClientProps {
-  data: any[]; 
+  data: DisbursementRow[];
 }
 
 export default function DisbursementsClient({ data }: DisbursementsClientProps) {
-  const columns: ColumnDef<any>[] = [
+  const columns: ColumnDef<DisbursementRow>[] = [
     { header: "ID Trans.", cell: (row) => <span className="font-mono text-xs text-gray-500">{row.transaction_id.split('-')[0]}...</span> },
     { header: "Viaje", accessorKey: "trip_id" },
     { header: "Monto", cell: (row) => <span className="font-semibold text-gray-900">${Number(row.amount).toFixed(2)}</span> },
@@ -17,7 +18,7 @@ export default function DisbursementsClient({ data }: DisbursementsClientProps) 
     { 
       header: "Estado", 
       cell: (row) => (
-        <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${row.status === 'COMPLETED' ? 'bg-blue-100 text-blue-800' : row.status === 'REVERSED' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'}`}>
+        <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${row.status === 'COMPLETED' ? 'bg-blue-100 text-blue-800' : row.status === 'CANCELLED' ? 'bg-red-100 text-red-800' : 'bg-yellow-100 text-yellow-800'}`}>
           {row.status}
         </span>
       )
